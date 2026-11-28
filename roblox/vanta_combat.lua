@@ -112,6 +112,7 @@ local cfg = {
 		rangeMax    = 0,
 		followRate  = 0.35,
 		follow      = false,
+		autoFollow  = false,
 		cycle       = false,
 		cycleRate   = 2.0,
 		hitboxOnly  = "Root",       -- Root | Head
@@ -200,12 +201,16 @@ local function stateName(hum)
 end
 
 local function buildTarget(key, kind, plr, char)
+	-- Un rig custom puede no tener Humanoid: si hay raíz, la entidad existe.
 	local hum = humanoidOf(char)
-	if not hum then return nil end
-	local hp = hum.Health or 0
-	if hp <= 0 then return nil end
 	local hrp = rootOf(char)
 	if not hrp then return nil end
+	local hp, maxHp = 100, 100
+	if hum then
+		hp = hum.Health or 0
+		maxHp = hum.MaxHealth or 100
+		if hp <= 0 then return nil end
+	end
 
 	local head = nil
 	pcall(function() head = char:FindFirstChild("Head") end)
@@ -241,29 +246,35 @@ local function buildTarget(key, kind, plr, char)
 		state   = stateName(hum),
 		dist    = (pos - camPos).Magnitude,
 		hp      = hp,
-		hpFrac  = math.clamp(hp / math.max(hum.MaxHealth or 100, 1), 0, 1),
+		hpFrac  = math.clamp(hp / math.max(maxHp, 1), 0, 1),
+		hasHumanoid = hum ~= nil,
 		airborne = stateName(hum) == "Freefall",
 	}
 end
 
 -- NPCs: cualquier Model con Humanoid que no cuelgue de un Player.
 -- Los shooters de aim/training viven de esto.
-local function scanNpcs()
+-- Modelos del mapa que se mueven solos (NPCs, dummies, bots del servidor).
+-- La firma de "esto es un jugador" se resuelve antes, en resolveChar, así que
+-- acá sólo queda lo que ningún Player reclamó.
+local function isBoringMapModel(inst)
+	local ok, hum = pcall(function() return inst:FindFirstChildOfClass("Humanoid") end)
+	if not ok or not hum then return true end
+	local hp = hum.Health
+	if hp ~= nil and hp <= 0 then return true end
+	return false
+end
+
+local function scanNpcs(claimed)
 	local out = {}
 	local ok = pcall(function()
 		for _, inst in ipairs(Workspace:GetDescendants()) do
 			local cls = inst.ClassName
-			if (cls == "Model" or cls == "Folder") and inst ~= LP.Character then
-				local okH, hum = pcall(function() return inst:FindFirstChildOfClass("Humanoid") end)
-				if okH and hum and hum.Health and hum.Health > 0 then
-					-- descartar personajes de jugadores
-					local isPlayerChar = false
-					for _, plr in ipairs(Players:GetPlayers()) do
-						if plr.Character == inst then isPlayerChar = true break end
-					end
-					if not isPlayerChar then
-						out[#out + 1] = inst
-					end
+			if (cls == "Model") and not claimed[inst] then
+				local isMine = false
+				pcall(function() isMine = inst == LP.Character end)
+				if not isMine and not isBoringMapModel(inst) then
+					out[#out + 1] = inst
 				end
 			end
 		end
@@ -272,32 +283,190 @@ local function scanNpcs()
 	return out
 end
 
+-- Cómo encontrar el modelo de un jugador. Hay shooters donde
+-- plr.Character es nil (rigs manejados por el propio juego) o apunta a un
+-- shell sin Humanoid, y ahí es donde el cheat antes sólo veía objetos.
+local function looksLikeCharacter(m)
+	if not m then return false end
+	local okP, parent = pcall(function() return m.Parent end)
+	if not okP or not parent then return false end
+	if humanoidOf(m) then return true end
+	return rootOf(m) ~= nil
+end
+
+local function playerByName(name)
+	if type(name) ~= "string" or name == "" then return nil end
+	local ok, plr = pcall(function() return Players:FindFirstChild(name) end)
+	return ok and plr or nil
+end
+
+-- Índice nombre -> modelo, refrescado 1 vez por segundo. Sirve para el caso
+-- en que el modelo del jugador existe pero nada lo referencia: si se llama
+-- como el jugador, se encuentra.
+local charIndex, charIndexAt = {}, nil
+local function buildCharIndex()
+	local map = {}
+	local ok = pcall(function()
+		for _, inst in ipairs(Workspace:GetDescendants()) do
+			local cls = inst.ClassName
+			if cls == "Model" and not humanoidOf(inst) then
+				-- sigue siendo candidato si tiene raíz
+				if rootOf(inst) then
+					local okN, nm = pcall(function() return inst.Name end)
+					if okN and type(nm) == "string" and map[nm] == nil then
+						map[nm] = inst
+					end
+				end
+			elseif cls == "Model" then
+				local okN, nm = pcall(function() return inst.Name end)
+				if okN and type(nm) == "string" and map[nm] == nil then
+					map[nm] = inst
+				end
+			end
+		end
+	end)
+	if not ok then return {} end
+	return map
+end
+
+local function indexedChar(name)
+	if type(name) ~= "string" or name == "" then return nil end
+	local now = os.clock()
+	if not charIndexAt or now - charIndexAt > 1.0 then
+		charIndexAt = now
+		charIndex = buildCharIndex()
+	end
+	local m = charIndex[name]
+	if m and looksLikeCharacter(m) then return m end
+	return nil
+end
+
+-- Coincidencia parcial: los rigs custom suelen llamarse "Nombre_Character",
+-- "NombreRig" o "Character_Nombre". Se acepta si el nombre del jugador
+-- aparece como palabra completa dentro del nombre del modelo.
+local function fuzzyChar(name)
+	if type(name) ~= "string" or #name < 3 then return nil end
+	local now = os.clock()
+	if not charIndexAt or now - charIndexAt > 1.0 then
+		charIndexAt = now
+		charIndex = buildCharIndex()
+	end
+	local lowerName = string.lower(name)
+	local best, bestLen = nil, math.huge
+	for nm, m in pairs(charIndex) do
+		local low = string.lower(nm)
+		if low ~= lowerName then
+			local from, to = string.find(low, lowerName, 1, true)
+			if from then
+				local before = from == 1 and "" or string.sub(low, from - 1, from - 1)
+				local after = to == #low and "" or string.sub(low, to + 1, to + 1)
+				local okBefore = before == "" or not string.match(before, "[%w]")
+				local okAfter = after == "" or not string.match(after, "[%w]")
+				if okBefore and okAfter and looksLikeCharacter(m) and #nm < bestLen then
+					best, bestLen = m, #nm
+				end
+			end
+		end
+	end
+	return best
+end
+
+-- Devuelve el modelo del jugador o nil. Ordenado de más barato a más caro.
+local function resolveChar(plr)
+	-- 1. el camino normal
+	local ok, c = pcall(function() return plr.Character end)
+	if ok and looksLikeCharacter(c) then return c end
+
+	-- 2. CharacterEndedThreads / personaje en proceso: reintentar el directo
+	if ok and type(c) == "table" then
+		local parent = c.Parent
+		if parent and looksLikeCharacter(c) then return c end
+	end
+
+	-- 3. el modelo puede llamarse como el jugador y colgar de Workspace
+	local name = plr.Name
+	if type(name) == "string" and name ~= "" then
+		local okW, m = pcall(function() return Workspace:FindFirstChild(name) end)
+		if okW and m ~= plr.Character and looksLikeCharacter(m) then return m end
+	end
+
+	-- 4. índice por nombre de todo Workspace (cacheado 1 s)
+	local byName = indexedChar(name)
+	if byName and byName ~= plr.Character then return byName end
+	local okD, dn = pcall(function() return plr.DisplayName end)
+	if okD and type(dn) == "string" then
+		local byDisplay = indexedChar(dn)
+		if byDisplay and byDisplay ~= plr.Character then return byDisplay end
+	end
+
+	-- 5. último recurso: nombre parcial ("Nombre_Character")
+	local fuzzy = fuzzyChar(name)
+	if fuzzy and fuzzy ~= plr.Character then return fuzzy end
+	if okD and type(dn) == "string" then
+		local fd = fuzzyChar(dn)
+		if fd and fd ~= plr.Character then return fd end
+	end
+
+	return nil
+end
+
+-- El modelo del jugador local, por el mismo camino que los rivales.
+local function myCharacterModel()
+	local ok, c = pcall(function() return LP.Character end)
+	if ok and looksLikeCharacter(c) then return c end
+	return resolveChar(LP)
+end
+
 function Entities:update()
 	local now = os.clock()
 	local list, byKey = {}, {}
 
+	-- 1. mi propio modelo: nunca debe aparecer como objetivo
+	local claimed = {}
+	local mine = myCharacterModel()
+	if mine then claimed[mine] = "yo" end
+
+	-- 2. jugadores. resolveChar cubre rigs custom, Character nil y shells.
+	-- El filtro por modelo es independiente del filtro por identidad: si el
+	-- juego devuelve el LocalPlayer dos veces, o un clon suyo, no entra.
+	local myName = nil
+	pcall(function() myName = LP.Name end)
 	local seenChars = {}
+	local totalPlayers, sinModelo = 0, 0
 	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= LP then
-			local char = plr.Character
-			if char and char.Parent and not seenChars[char] then
+		local isMe = (plr == LP)
+		if not isMe and myName then
+			local okN, pn = pcall(function() return plr.Name end)
+			if okN and pn == myName then isMe = true end
+		end
+		if not isMe then
+			totalPlayers = totalPlayers + 1
+			local char = resolveChar(plr)
+			if char and char ~= mine and not claimed[char] and not seenChars[char] then
 				seenChars[char] = true
+				claimed[char] = plr.Name
 				local t = buildTarget(plr, "player", plr, char)
 				if t then
 					list[#list + 1] = t
 					byKey[plr] = t
 				end
+			elseif not char then
+				sinModelo = sinModelo + 1
 			end
 		end
 	end
+	self.playersTotal = totalPlayers
+	self.playersNoChar = sinModelo
 
+	-- 3. NPCs / modelos sueltos, sin reclamar lo que ya es de alguien
 	if cfg.tp.includeNpcs then
 		if now - self.lastScan > 1.0 then
 			self.lastScan = now
-			self.npcs = scanNpcs()
+			self.npcs = scanNpcs(claimed)
 		end
 		for _, model in ipairs(self.npcs) do
-			if model.Parent and not seenChars[model] then
+			local okP, parent = pcall(function() return model.Parent end)
+			if okP and parent and not claimed[model] and not seenChars[model] then
 				seenChars[model] = true
 				local t = buildTarget(model, "npc", nil, model)
 				if t then
@@ -379,6 +548,18 @@ end
 
 function Entities:get(key)
 	return self.byKey[key]
+end
+
+-- Modelo propio, disponible para todo el archivo (rigs custom incluidos).
+local function ownCharEarly()
+	local ok, c = pcall(function() return LP.Character end)
+	if ok and c and rootOf(c) then return c end
+	local okN, n = pcall(function() return LP.Name end)
+	if okN and type(n) == "string" then
+		local okW, m = pcall(function() return Workspace:FindFirstChild(n) end)
+		if okW and m and rootOf(m) then return m end
+	end
+	return nil
 end
 
 -- =====================================================================
@@ -582,7 +763,7 @@ local function isVisible(t)
 
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { LP.Character, t.char }
+	params.FilterDescendantsInstances = { ownCharEarly() or LP.Character, t.char }
 	params.IgnoreWater = true
 
 	local ok, hit = pcall(function()
@@ -768,6 +949,18 @@ end
 -- Zona de teleport · lista viva, autoactualizada
 -- =====================================================================
 
+-- personaje propio, con el mismo criterio que Entities pero sin depender
+-- de funciones declaradas más abajo
+local function myOwnChar()
+	local ch = nil
+	pcall(function() ch = LP.Character end)
+	if ch and rootOf(ch) then return ch, rootOf(ch) end
+	local m = nil
+	pcall(function() m = Workspace:FindFirstChild(LP.Name) end)
+	if m and rootOf(m) then return m, rootOf(m) end
+	return nil, nil
+end
+
 local Zone = {
 	followKey = nil,
 	lastTeleport = 0,
@@ -786,7 +979,12 @@ end
 
 local function offsetFor(t)
 	if not t or not t.hrp then return nil, "sin HRP del objetivo" end
+	-- el HRP propio también puede venir de un rig custom, no sólo de Character
 	local myHrp = hrpOf(LP.Character)
+	if not myHrp then
+		local ok, m = pcall(function() return Workspace:FindFirstChild(LP.Name) end)
+		myHrp = ok and m and hrpOf(m) or nil
+	end
 	if not myHrp then return nil, "sin HRP propio" end
 
 	local base = t.hrp.Position
@@ -810,46 +1008,155 @@ local function offsetFor(t)
 	end
 end
 
-local function setCFrame(part, cf)
-	local ok = pcall(function() part.CFrame = cf end)
-	if ok then return true end
-	local ok2 = pcall(function() part.Position = cf.Position end)
-	return ok2
+-- =====================================================================
+-- Escritura de posición con verificación
+--   pcall devolviendo true sólo dice "no lanzó error", NO que la posición
+--   haya cambiado. En Roblox el servidor puede aceptar la escritura y
+--   revertirla en el mismo frame sin avisar: de ahí el "no hace nada".
+--   Cada método se aplica y se lee de vuelta.
+-- =====================================================================
+
+local function readPos(part)
+	local ok, p = pcall(function() return part.Position end)
+	return ok and p or nil
+end
+
+local function moved(from, to)
+	if not from or not to then return false end
+	return (to - from).Magnitude > 0.05
+end
+
+local TP_STEPS = {
+	{ name = "CFrame", fn = function(hrp, char, cf, plr)
+		pcall(function() hrp.CFrame = cf end)
+	end },
+	{ name = "PivotTo", fn = function(hrp, char, cf, plr)
+		pcall(function() char:PivotTo(cf) end)
+	end },
+	{ name = "Position", fn = function(hrp, char, cf, plr)
+		pcall(function() hrp.Position = cf.Position end)
+	end },
+	{ name = "red", fn = function(hrp, char, cf, plr)
+		-- Sin dueño de red el cliente no puede mover la parte: se la pide.
+		pcall(function() hrp:SetNetworkOwner(plr) end)
+		pcall(function() hrp.CFrame = cf end)
+	end },
+	{ name = "ancla+estado", fn = function(hrp, char, cf, plr)
+		pcall(function() hrp.Anchored = false end)
+		pcall(function() char:PivotTo(cf) end)
+		local okH, hum = pcall(function() return char:FindFirstChildOfClass("Humanoid") end)
+		if okH and hum then
+			pcall(function() hum:ChangeState(Enum.HumanoidStateType.Freefall) end)
+		end
+		pcall(function() hrp.CFrame = cf end)
+	end },
+}
+
+-- Aplica el escalón idx y dice si la parte se movió de verdad.
+local function applyStep(idx, hrp, char, cf, plr)
+	local before = readPos(hrp)
+	local step = TP_STEPS[idx]
+	if not step then return false, before end
+	pcall(step.fn, hrp, char, cf, plr)
+	local after = readPos(hrp)
+	return moved(before, after), after, before
 end
 
 function Zone:teleportTo(t, silent)
-	if not t or not t.hrp or not t.hrp.Parent then return false, "entidad inválida" end
-	local okNow, err = pcall(function()
-		local myChar = LP.Character
-		local myHrp = hrpOf(myChar)
-		if not myHrp then error("sin HRP propio") end
-
-		local dest = offsetFor(t)
-		local ok = setCFrame(myHrp, CFrame.new(dest.X, dest.Y, dest.Z))
-		if not ok then error("el juego bloquea escritura de CFrame") end
-
-		if cfg.tp.freeze then
-			local vel = myHrp.AssemblyLinearVelocity
-			pcall(function() myHrp.AssemblyLinearVelocity = V3(0, 0, 0) end)
-			_ = vel
-		end
+	if not t or not t.hrp then return false, "entidad inválida" end
+	-- validar de verdad: Parent vivo y posición legible
+	local okValid = pcall(function()
+		return t.hrp.Parent ~= nil and t.hrp.Position ~= nil
 	end)
+	if not okValid then return false, "entidad inválida" end
+	if readPos(t.hrp) == nil then return false, "objetivo sin posición" end
+
+	local myChar, myHrp = myOwnChar()
+	if not myHrp then return false, "sin HRP propio" end
+
+	local dest, why = offsetFor(t)
+	if not dest then return false, why or "destino inválido" end
+	local cf = CFrame.new(dest.X, dest.Y, dest.Z)
+
 	self.lastTeleport = os.clock()
-	if not okNow then
-		self.lastError = tostring(err)
+
+	-- escalera: se prueban los métodos hasta que la posición cambie de verdad
+	local used, lastErr = nil, nil
+	for i = 1, #TP_STEPS do
+		local ok, after, before = applyStep(i, myHrp, myChar, cf, LP)
+		if ok then
+			used = TP_STEPS[i].name
+			break
+		end
+		lastErr = string.format("%s: sin efecto (en %s)", TP_STEPS[i].name,
+			before and string.format("%.1f %.1f %.1f", before.X, before.Y, before.Z) or "?")
+	end
+
+	if not used then
+		self.lastError = lastErr or "todos los métodos fallaron"
+		self.pendingVerify = { t = t, cf = cf, step = 1, tries = 0, at = os.clock() }
 		if not silent then
 			pcall(function()
-				window:Notify({ title = "TP falló", content = tostring(err), duration = 6 })
+				window:Notify({ title = "TP bloqueado", content = self.lastError, duration = 6 })
 			end)
 		end
-		return false, tostring(err)
+		return false, self.lastError
 	end
+
+	if cfg.tp.freeze then
+		pcall(function() myHrp.AssemblyLinearVelocity = V3(0, 0, 0) end)
+		pcall(function() myHrp.Velocity = V3(0, 0, 0) end)
+	end
+
 	self.lastError = nil
+	self.lastMethod = used
+	self.pendingVerify = { t = t, cf = cf, step = 1, tries = 0, at = os.clock() }
 	return true
 end
 
--- re-teletransporta al objetivo si se movió lo suficiente
+-- El servidor pudo aceptar y revertir: se comprueba en el siguiente tick y,
+-- si volvimos al origen, se reintenta con el método siguiente.
+function Zone:verifyTick()
+	local pv = self.pendingVerify
+	if not pv then return end
+	local now = os.clock()
+	if now - pv.at < 0.06 then return end
+	pv.at = now
+	pv.tries = pv.tries + 1
+
+	local myChar, myHrp = myOwnChar()
+	if not myHrp then self.pendingVerify = nil return end
+
+	local pos = readPos(myHrp)
+	if pos and (pos - pv.cf.Position).Magnitude < 1.2 then
+		self.pendingVerify = nil
+		self.lastMethod = "OK"
+		return
+	end
+
+	if pv.tries > #TP_STEPS * 3 then
+		self.pendingVerify = nil
+		self.lastError = "el servidor revierte el teleport (antiteleport activo)"
+		return
+	end
+
+	local idx = math.min(pv.tries, #TP_STEPS)
+	local ok = applyStep(idx, myHrp, myChar, pv.cf, LP)
+	if ok then
+		self.lastMethod = TP_STEPS[idx].name .. " (reintento)"
+	end
+	if pv.tries >= #TP_STEPS * 3 then
+		self.pendingVerify = nil
+		self.lastError = "el servidor revierte el teleport (antiteleport activo)"
+	end
+end
+
 function Zone:tickFollow()
+	-- auto-TP: el objetivo es siempre el más cercano vivo
+	if cfg.tp.autoFollow then
+		local list = Entities:enemies()
+		if #list > 0 then self.followKey = list[1].key end
+	end
 	if not cfg.tp.follow or not self.followKey then return end
 	local t = Entities:get(self.followKey)
 	if not t then
@@ -862,12 +1169,14 @@ function Zone:tickFollow()
 			return
 		end
 	end
-	local myHrp = hrpOf(LP.Character)
+	local _, myHrp = myOwnChar()
 	if not myHrp then return end
 	local now = os.clock()
 	if now - self.lastTeleport < cfg.tp.followRate then return end
 	local d = (t.hrp.Position - myHrp.Position).Magnitude
-	if d > 10 then
+	-- si el juego revierte el TP, el umbral alto hacía que nunca reintentara
+	local gate = self.lastError and 2 or 10
+	if d > gate then
 		self:teleportTo(t, true)
 	end
 end
@@ -889,7 +1198,7 @@ function Zone:tickAntiFall()
 	local now = os.clock()
 	if now - self.antiFallAt < 0.3 then return end
 	self.antiFallAt = now
-	local myHrp = hrpOf(LP.Character)
+	local _, myHrp = myOwnChar()
 	if not myHrp then return end
 	local floorY = self.fallBase or (myHrp.Position.Y - 3)
 	if myHrp.Position.Y < floorY - 8 then
@@ -914,6 +1223,7 @@ function Zone:update()
 	if cfg.tp.follow or cfg.tp.cycle then self:tickFollow() end
 	if cfg.tp.cycle then self:tickCycle() end
 	self:tickAntiFall()
+	self:verifyTick()
 end
 
 function Zone:listText(maxRows)
@@ -1144,7 +1454,18 @@ function Hitbox:prune()
 end
 
 function Hitbox:tick()
-	if not cfg.hitbox.enabled then return end
+	if not cfg.hitbox.enabled then
+		-- apagar debe devolver las partes a su tamaño original, no sólo dejar
+		-- de escribir: si no, el hitbox queda agrandado para siempre.
+		if self.wasEnabled then
+			self.wasEnabled = false
+			self:reset()
+		end
+		return
+	end
+	if not self.wasEnabled then
+		self.wasEnabled = true
+	end
 	local mult = cfg.hitbox.multiplier
 	local mode = cfg.hitbox.mode
 	local partName = cfg.hitbox.partName
@@ -1293,7 +1614,7 @@ local function hasLineOfSight(t, origin, dest)
 	if not cfg.aim.wallCheck then return true end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { LP.Character, t.char }
+	params.FilterDescendantsInstances = { ownCharEarly() or LP.Character, t.char }
 	params.IgnoreWater = true
 	local ok, hit = pcall(function() return Workspace:Raycast(origin, dest - origin, params) end)
 	return ok and hit == nil
@@ -1681,6 +2002,20 @@ local offsetDrop = tpTab:CreateDropdown({
 	options = { "Detrás", "Encima", "Delante", "Centro" },
 	value = "Detrás",
 	callback = function(c) cfg.tp.offset = c end,
+})
+
+tpTab:CreateToggle({
+	name = "Auto-TP al rival más cercano",
+	description = "Se engancha solo al más cercano, y cambia de objetivo cuando aparece uno más cerca o el actual muere",
+	value = false,
+	callback = function(v)
+		cfg.tp.autoFollow = v
+		if v then
+			local list = Entities:enemies()
+			if #list > 0 then Zone.followKey = list[1].key end
+			cfg.tp.follow = true
+		end
+	end,
 })
 
 ui.followToggle = tpTab:CreateToggle({
@@ -2193,6 +2528,14 @@ local function zoneRows()
 	end
 	if Zone.lastError then
 		extra[#extra + 1] = "último TP falló: " .. Zone.lastError:sub(1, 80)
+	elseif Zone.lastMethod then
+		extra[#extra + 1] = "TP ok vía " .. Zone.lastMethod
+	end
+	if Zone.pendingVerify then
+		extra[#extra + 1] = "verificando TP…"
+	end
+	if cfg.tp.autoFollow then
+		extra[#extra + 1] = "auto-TP activo · " .. tostring(Zone.count) .. " en rango"
 	end
 	if #extra > 0 then
 		rows[#rows + 1] = ""
