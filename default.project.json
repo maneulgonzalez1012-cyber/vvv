@@ -1,0 +1,24 @@
+{
+  "name": "vvv",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedFirst": {
+      "$className": "ReplicatedFirst",
+      "VantaLoader": {
+        "$path": "src/ReplicatedFirst/VantaLoader"
+      }
+    },
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Vanta": {
+        "$path": "src/ReplicatedStorage/Vanta"
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "VantaReady": {
+        "$path": "src/ServerScriptService/VantaReady.luau"
+      }
+    }
+  }
+}
