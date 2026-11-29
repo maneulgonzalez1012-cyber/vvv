@@ -124,6 +124,72 @@ lo llamas sin volver a bajarlo.
 — se mueve con cada push. Para un script fijo, usa la URL con SHA y actualízala
 cuando cambies algo.
 
+
+## GUI estilo Rayfield Gen2 (`roblox/vanta_ui.lua`)
+
+Interfaz completa, un archivo, **cero assets**. Nada de `rbxassetid`, nada de
+sprite sheets: los botones de cerrar y minimizar son glifos, los iconos no
+existen, todo el dibujo sale de `Frame` + `UICorner` + `UIStroke` + `UIGradient`.
+
+```lua
+local UI = loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/b25bc077d20425b289e5049e3493034eb82e7910/roblox/vanta_ui.lua"
+))()
+
+local win = UI:CreateWindow({
+    name = "VANTA",
+    subtitle = "vanta creation",
+    sidebarLayout = true,
+})
+```
+
+Demo completo, con todos los elementos y lógica real sobre el personaje
+(WalkSpeed, JumpPower, fullbright, lista de jugadores en vivo):
+
+```lua
+loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/b25bc077d20425b289e5049e3493034eb82e7910/roblox/vanta_ui.lua"
+))()
+loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/b25bc077d20425b289e5049e3493034eb82e7910/roblox/vanta_demo.lua"
+))()
+```
+
+### API
+
+Misma forma que la documentación real de Gen2 (`docs.sirius.menu/rayfield-gen2`):
+tabla en vez de argumentos posicionales, handles con métodos.
+
+| Método | Opciones |
+|---|---|
+| `CreateWindow` | `name`, `subtitle`, `sidebarLayout` |
+| `CreateTab` | `name` (acepta string suelto) |
+| `CreateSection` | `name` |
+| `CreateButton` | `name`, `callback()` |
+| `CreateToggle` | `name`, `value`, `callback(bool)` |
+| `CreateSlider` | `name`, `range={min,max}`, `increment`, `value`, `suffix`, `callback(v, dragging)` |
+| `CreateDropdown` | `name`, `options`, `value`, `callback(opt)` |
+| `CreateInput` | `name`, `placeholder`, `value`, `clearOnFocusLost`, `callback(text, enter)` |
+| `CreateKeybind` | `name`, `value`, `pressed()`, `released()` |
+| `CreateParagraph` | `text` |
+| `CreateDivider` | `text` opcional |
+| `CreateProgress` | `name`, luego `:Set(0..1)` |
+| `CreateStat` | `name`, `value`, `prefix` |
+| `CreateLabel` | `text`, `color`, `size` |
+| `Window:Notify` | `title`, `content`, `duration`, `color` |
+
+Handles: `Set`, `Get`, `Lock`, `Unlock`, `IsLocked`, `Remove`.
+El dropdown además tiene `SetOptions(tabla)` para reconstruir la lista en caliente.
+
+### Lo que trae
+
+- Arrastre por topbar con clamp a la pantalla — la ventana no se pierde fuera del viewport
+- Minimizar a solo la barra de título
+- `RightShift` muestra/oculta
+- Toasts que entran desde la derecha y se van solos (`duration`)
+- Cuatro esquinas redondeadas, stroke de 1px, sombra falsa detrás de la ventana
+- Scroll en cada pestaña con `AutomaticCanvasSize` — la página crece sola
+
 ## Demo
 
 Drop `examples/LoaderDemo.client.luau` into `StarterPlayerScripts` (the Rojo
