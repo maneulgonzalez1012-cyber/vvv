@@ -175,9 +175,13 @@ local function buildNotify(screenGui)
 		}, holder)
 		corner(card, 10)
 
+		-- barra de acento a la izquierda, con margen vertical para que no se
+		-- coma las esquinas redondeadas del toast
 		local edge = new("Frame", {
 			Name = "Edge",
-			Size = UDim2.new(0, 3, 1, 0),
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 10, 0.5, 0),
+			Size = UDim2.new(0, 2, 1, -16),
 			BackgroundColor3 = accent,
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
@@ -188,9 +192,9 @@ local function buildNotify(screenGui)
 		st.Transparency = 1
 
 		local body = new("Frame", {
-			Size = UDim2.new(1, -22, 0, 0),
+			Size = UDim2.new(1, -34, 0, 0),
 			AutomaticSize = Enum.AutomaticSize.Y,
-			Position = UDim2.fromOffset(16, 0),
+			Position = UDim2.fromOffset(22, 0),
 			BackgroundTransparency = 1,
 		}, card)
 
