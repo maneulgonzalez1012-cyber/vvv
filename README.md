@@ -133,7 +133,7 @@ existen, todo el dibujo sale de `Frame` + `UICorner` + `UIStroke` + `UIGradient`
 
 ```lua
 local UI = loadstring(game:HttpGet(
-    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/b25bc077d20425b289e5049e3493034eb82e7910/roblox/vanta_ui.lua"
+    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/b709208513d48b1ce927b36e40b1c570d8b9a1ba/roblox/vanta_ui.lua"
 ))()
 
 local win = UI:CreateWindow({
@@ -148,10 +148,10 @@ Demo completo, con todos los elementos y lógica real sobre el personaje
 
 ```lua
 loadstring(game:HttpGet(
-    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/b25bc077d20425b289e5049e3493034eb82e7910/roblox/vanta_ui.lua"
+    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/b709208513d48b1ce927b36e40b1c570d8b9a1ba/roblox/vanta_ui.lua"
 ))()
 loadstring(game:HttpGet(
-    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/b25bc077d20425b289e5049e3493034eb82e7910/roblox/vanta_demo.lua"
+    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/b709208513d48b1ce927b36e40b1c570d8b9a1ba/roblox/vanta_demo.lua"
 ))()
 ```
 
