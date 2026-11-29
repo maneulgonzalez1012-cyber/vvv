@@ -19,19 +19,17 @@
 	Sin dependencias externas. Sin exploits. Solo APIs documentadas de Roblox.
 ]]
 
-local Core = script.Core
-
-local Theme = require(Core.Theme)
-local Animation = require(Core.Animation)
-local State = require(Core.State)
-local Input = require(Core.Input)
-local Config = require(Core.Config)
-local Notify = require(Core.Notify)
-local Palette = require(Core.CommandPalette)
-local History = require(Core.History)
-local Plugins = require(Core.Plugins)
-local Signal = require(Core.Signal)
-local Util = require(Core.Util)
+local Theme = require(script.Core.Theme)
+local Animation = require(script.Core.Animation)
+local State = require(script.Core.State)
+local Input = require(script.Core.Input)
+local Config = require(script.Core.Config)
+local Notify = require(script.Core.Notify)
+local Palette = require(script.Core.CommandPalette)
+local History = require(script.Core.History)
+local Plugins = require(script.Core.Plugins)
+local Signal = require(script.Core.Signal)
+local Util = require(script.Core.Util)
 
 local Window = require(script.Window)
 

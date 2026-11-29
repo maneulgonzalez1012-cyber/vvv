@@ -5862,19 +5862,17 @@ __nova_modules["NovaUI"] = function()
 	Sin dependencias externas. Sin exploits. Solo APIs documentadas de Roblox.
 ]]
 
-local Core = script.Core
-
-local Theme = require(Core.Theme)
-local Animation = require(Core.Animation)
-local State = require(Core.State)
-local Input = require(Core.Input)
-local Config = require(Core.Config)
-local Notify = require(Core.Notify)
-local Palette = require(Core.CommandPalette)
-local History = require(Core.History)
-local Plugins = require(Core.Plugins)
-local Signal = require(Core.Signal)
-local Util = require(Core.Util)
+local Theme = __nova_require("Core.Theme")
+local Animation = __nova_require("Core.Animation")
+local State = __nova_require("Core.State")
+local Input = __nova_require("Core.Input")
+local Config = __nova_require("Core.Config")
+local Notify = __nova_require("Core.Notify")
+local Palette = __nova_require("Core.CommandPalette")
+local History = __nova_require("Core.History")
+local Plugins = __nova_require("Core.Plugins")
+local Signal = __nova_require("Core.Signal")
+local Util = __nova_require("Core.Util")
 
 local Window = __nova_require("Window")
 

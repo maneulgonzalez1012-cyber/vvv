@@ -173,10 +173,22 @@ def main():
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(content, encoding="utf-8")
 
-    # verificación: ningún require(script...) quedó sin reescribir
-    leftovers = re.findall(r"require\(\s*script", content)
-    if leftovers:
-        sys.exit(f"quedaron {len(leftovers)} require(script...) sin resolver")
+    # Compuerta: dentro del artefacto no existe el global `script`. Cualquier
+    # uso que sobreviva (require(script.X), script.Core, script.Parent) es un
+    # error fatal en runtime, no un detalle de estilo. Se revisa el artefacto
+    # completo, no solo los require.
+    code = re.sub(r"--\[\[.*?\]\]", "", content, flags=re.S)  # bloques de comentario
+    code = re.sub(r"--[^\n]*", "", code)  # comentarios de linea
+    strays = re.findall(r"\bscript\b", code)
+    if strays:
+        lines = [
+            f"  linea {content[:m.start()].count(chr(10)) + 1}: {code[m.start() : m.start() + 60]!r}"
+            for m in re.finditer(r"\bscript\b", code)
+        ]
+        sys.exit(
+            "el artefacto usa `script`, que no existe tras el empaquetado\n"
+            + "\n".join(lines[:10])
+        )
 
     lines = content.count("\n") + 1
     print(f"escrito {OUT.relative_to(ROOT)}  ({lines} lineas, {len(content)} bytes)")
