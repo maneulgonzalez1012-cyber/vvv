@@ -22,7 +22,7 @@ if not UI then
 	local ok = pcall(function()
 		UI = loadstring(
 			game:HttpGet(
-				"https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/79efb374ba9b42292ea028eade8746d61026a77f/roblox/vanta_ui.lua"
+				"https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/b709208513d48b1ce927b36e40b1c570d8b9a1ba/roblox/vanta_ui.lua"
 			)
 		)()
 	end)
