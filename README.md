@@ -200,3 +200,121 @@ real-progress, clicking through each.
 
 `Vanta.Theme` for palette. Boot timing and camera in `Theme.luau`. Loader
 styling is per-instance through `Loader.new{}` — nothing is hardcoded.
+
+
+## NOVA UI (`roblox/nova.lua`)
+
+Framework de interfaces completo, escrito desde cero. No es un fork ni una
+copia de Vanta: identidad propia, API en **PascalCase**, artefacto de un solo
+`loadstring`.
+
+**Fuente modular**: 18 módulos en `src/NovaUI/` (11 de Core, ventanas y 5 de
+componentes). El artefacto lo genera `tools/build_nova.py`, que resuelve
+`require(script.Parent.X)` en tiempo de build y concatena en orden topológico
+verificado. No hay bundler de terceros ni `rbxassetid` propio.
+
+```lua
+local NOVA = loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/d2d840ba16920171f9bc6394705aac3daab5fe66/roblox/nova.lua"
+))()
+
+local UI = NOVA:CreateWindow({
+    Title = "NOVA UI",
+    Subtitle = "Ultimate Framework",
+    Theme = "Midnight",
+    Size = UDim2.fromOffset(850, 560),
+})
+
+local Main = UI:CreateTab({ Name = "Dashboard", Icon = "home" })
+Main:CreateSection("General")
+
+Main:CreateToggle({
+    Name = "Ejemplo",
+    Default = false,
+    Callback = function(on) print(on) end,
+})
+
+Main:CreateSlider({
+    Name = "Velocidad",
+    Min = 8, Max = 200, Default = 16, Step = 1,
+    Callback = function(v) print(v) end,
+})
+
+Main:CreateButton({
+    Name = "Hola",
+    Callback = function() UI:Notify({ title = "NOVA", content = "hola" }) end,
+})
+```
+
+Demo con lógica real (WalkSpeed, JumpPower, salto infinito, fullbright,
+night vision, lista de jugadores en vivo, config persistente):
+
+```lua
+loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/d2d840ba16920171f9bc6394705aac3daab5fe66/roblox/nova.lua"
+))()
+loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/d2d840ba16920171f9bc6394705aac3daab5fe66/examples/nova_demo.lua"
+))()
+```
+
+### Componentes (16 + 2 globales)
+
+`Section` `Label` `Paragraph` `Divider` `Button` `Toggle` `Slider`
+`Dropdown` `MultiDropdown` `Textbox` `Keybind` `ColorPicker` `SearchBar`
+`ProgressBar` `Image` `Tabs` — más `Notify` y `CommandPalette` en el core.
+
+Cada uno responde a `Set`, `Get`, `SetEnabled`, `IsEnabled`, `Destroy`
+(+ `OnChanged` cuando tiene estado). `opts.Tooltip` cuelga un tooltip
+flotante con delay de 0.4s.
+
+### Subsistemas
+
+| Módulo | Responsabilidad |
+|---|---|
+| `Core/Util.lua` | Instancias, tween con cancelación por bucket, interpolación, easings |
+| `Core/Signal.lua` | Emisor propio, `DisconnectAll`, `Wait`, pcall por listener |
+| `Core/Theme.lua` | 24 tokens, 7 temas, export/import `c:`/`n:`/`font:` |
+| `Core/Animation.lua` | Presets, cascade, spring, `SetReducedMotion` |
+| `Core/State.lua` | Estado reactivo + `Store` con claves `Tab.Component` |
+| `Core/Input.lua` | Un dispatcher global para drag, resize y bindings |
+| `Core/Config.lua` | Líneas `key=t:value` (n/b/c/s/e/l) — sin HttpService |
+| `Core/Notify.lua` | Stack de toasts, máx 4 visibles, se muda si muere su gui |
+| `Core/CommandPalette.lua` | `Ctrl+K`, búsqueda por substring e iniciales |
+| `Core/History.lua` | Undo/redo real, una entrada por gesto de slider |
+| `Core/Plugins.lua` | `Register` + `Create(kind, opts)` desde cualquier tab |
+| `Window/init.lua` | Ventanas múltiples, drag, resize, minimize/maximize, responsive |
+
+`UI:CreatePreferencesTab()` genera un panel de preferencias con los propios
+componentes: tema, modo compacto, reducir movimiento, velocidad de animación,
+y undo/redo del historial.
+
+### Temas
+
+`Midnight` `Obsidian` `Aurora` `Cyberpunk` `Minimal` `AMOLED` `Glass`
+
+Compartir un tema es copiar texto:
+
+```lua
+local text = NOVA.Theme.Export("Cyberpunk")
+NOVA.Theme.Import(text)        -- registra como Cyberpunk_imported
+```
+
+El formato lleva prefijo de tipo (`c:FF42BE`) porque un hex de seis dígitos
+también es un número válido: sin prefijo, `032414` se importaba como `32414`.
+
+### Atajos
+
+| Tecla | Acción |
+|---|---|
+| `Ctrl+K` | Command palette |
+| `RightShift` | Mostrar/ocultar la ventana |
+| click + arrastrar topbar | Mover |
+| arrastrar esquinas | Redimensionar (14px de zona) |
+
+### Verificación
+
+No hay runtime de Luau en este entorno: la compuerta es `stylua --parser` con
+`syntax = "Luau"` sobre los 19 archivos. Eso valida sintaxis, no propiedades de
+Roblox. Los nombres de propiedad se auditaron por clase contra la API
+(120 constructores `Util.new`, cero inválidos).
