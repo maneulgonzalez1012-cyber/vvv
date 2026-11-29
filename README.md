@@ -215,7 +215,7 @@ verificado. No hay bundler de terceros ni `rbxassetid` propio.
 
 ```lua
 local NOVA = loadstring(game:HttpGet(
-    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/d2d840ba16920171f9bc6394705aac3daab5fe66/roblox/nova.lua"
+    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/abfb90f8d4e640e82bf3e12f9c8537e4d02d5c91/roblox/nova.lua"
 ))()
 
 local UI = NOVA:CreateWindow({
@@ -251,10 +251,10 @@ night vision, lista de jugadores en vivo, config persistente):
 
 ```lua
 loadstring(game:HttpGet(
-    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/d2d840ba16920171f9bc6394705aac3daab5fe66/roblox/nova.lua"
+    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/abfb90f8d4e640e82bf3e12f9c8537e4d02d5c91/roblox/nova.lua"
 ))()
 loadstring(game:HttpGet(
-    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/d2d840ba16920171f9bc6394705aac3daab5fe66/examples/nova_demo.lua"
+    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/abfb90f8d4e640e82bf3e12f9c8537e4d02d5c91/examples/nova_demo.lua"
 ))()
 ```
 
