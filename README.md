@@ -93,6 +93,37 @@ Self-terminating, three ways, first wins:
 and not a `BindableEvent` on purpose: events fired before the client
 subscribes are gone forever, attributes are state and survive a late listener.
 
+
+## loadstring (URL raw)
+
+El archivo suelto vive en `roblox/vanta_loader.lua`. URL pineada a commit —
+sobrevive a force-push, siempre sirve el mismo contenido:
+
+```lua
+local Vanta = loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/aec2f1caf952774cdd7bbc0e88ecfb6fc39979d4/roblox/vanta_loader.lua"
+))()
+
+Vanta.run({ wordmark = "VVV", tagline = "vanta creation" })     -- 1.6s y se va
+Vanta.splash(1.2)                                               -- solo la marca, sin tarjeta
+```
+
+O construido y manejado a mano:
+
+```lua
+local l = Vanta.new({ style = "comet", dps = 240 })
+l:Show()
+Vanta.preload(l, workspace:GetDescendants(), "cargando mundo")
+l:Ready()
+```
+
+También queda en `getgenv().Vanta`, así que después del primer loadstring
+lo llamas sin volver a bajarlo.
+
+**Efímera, para probar:** `.../vvv/arena/b79f5921-vvv/roblox/vanta_loader.lua`
+— se mueve con cada push. Para un script fijo, usa la URL con SHA y actualízala
+cuando cambies algo.
+
 ## Demo
 
 Drop `examples/LoaderDemo.client.luau` into `StarterPlayerScripts` (the Rojo
