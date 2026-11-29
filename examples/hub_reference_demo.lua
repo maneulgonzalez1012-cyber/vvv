@@ -1,11 +1,6 @@
 --[[
 	hub_reference_demo.lua — layout inspirado en el hub de referencia
 	(panel flotante, sidebar, Items con toggles Headless / Korblox).
-
-	Cargar:
-		local REPO = "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/<SHA>"
-		loadstring(game:HttpGet(REPO .. "/roblox/nova.lua"))()
-		loadstring(game:HttpGet(REPO .. "/examples/hub_reference_demo.lua"))()
 ]]
 
 local env = (type(getgenv) == "function" and getgenv()) or _G
@@ -14,19 +9,25 @@ if not NOVA then
 	error("[NOVA] carga nova.lua antes que hub_reference_demo")
 end
 
--- Tema de la referencia: oscuro + toggles blancos
-NOVA:SetTheme("Hub")
+-- Tema de la referencia (si el artefacto lo trae; si no, Midnight)
+local themes = NOVA:GetThemes()
+local hasHub = false
+for _, n in ipairs(themes) do
+	if n == "Hub" then
+		hasHub = true
+		break
+	end
+end
+if hasHub then
+	NOVA:SetTheme("Hub")
+end
 
 local UI = NOVA:CreateWindow({
 	Title = "HUB",
 	Subtitle = "NOVA · referencia",
-	Theme = "Hub",
+	Theme = hasHub and "Hub" or "Midnight",
 	Size = UDim2.fromOffset(520, 360),
 })
-
-------------------------------------------------------------------------
--- sidebar tabs (mismas categorías visuales de la captura)
-------------------------------------------------------------------------
 
 local function makeItemsTab()
 	local tab = UI:CreateTab({ Name = "Items", Icon = "box" })
@@ -57,13 +58,13 @@ local function makeItemsTab()
 				content = on and "activado" or "desactivado",
 				kind = on and "success" or nil,
 				duration = 2,
+			})
 		end,
 	end)
 
 	return tab
 end
 
--- tabs en el orden de la referencia
 UI:CreateTab({ Name = "Search", Icon = "search" }):CreateParagraph({
 	Text = "Buscador global (placeholder). Usa Ctrl+K para el Command Palette.",
 })
@@ -88,7 +89,7 @@ UI:CreateTab({ Name = "Emotes", Icon = "smile" }):CreateParagraph({
 	Text = "Emotes y animaciones.",
 })
 
-local items = makeItemsTab()
+makeItemsTab()
 
 UI:CreateTab({ Name = "Comunidad", Icon = "users" }):CreateParagraph({
 	Text = "Links y discord de la comunidad.",
@@ -100,7 +101,7 @@ UI:CreateTab({ Name = "Owner", Icon = "crown" }):CreateParagraph({
 
 UI:Notify({
 	title = "HUB",
-	content = "Referencia aplicada · tema Hub · RightShift oculta",
+	content = "Referencia aplicada · RightShift oculta",
 	duration = 4,
 })
 
