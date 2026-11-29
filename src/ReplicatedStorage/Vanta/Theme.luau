@@ -35,9 +35,10 @@ Theme.FadeSeconds = 1.1
 -- camera held during boot, before Custom takes over
 Theme.CameraStart = CFrame.new(0, 18, 32) * CFrame.Angles(math.rad(-24), 0, 0)
 
--- Optional: drop a radial bloom decal id here ("rbxassetid://...") for a real
--- glow behind the wordmark. Left empty the loader builds its own glass gradient
--- so a dead asset id can never leave a hole in the boot screen.
+-- Optional radial bloom decal id ("rbxassetid://..."). Left empty — and it
+-- should stay empty unless you own the decal — the loader builds its own
+-- gradient glow. Note: rbxassetid://5028857472 is used all over script UIs as
+-- a 9-slice PANEL (Venyx, et al.), not a glow. It renders as a rectangle.
 Theme.GlowTexture = ""
 
 return Theme

@@ -4,20 +4,21 @@
     "$className": "DataModel",
     "ReplicatedFirst": {
       "$className": "ReplicatedFirst",
-      "VantaLoader": {
-        "$path": "src/ReplicatedFirst/VantaLoader"
-      }
+      "VantaLoader": { "$path": "src/ReplicatedFirst/VantaLoader" }
     },
     "ReplicatedStorage": {
       "$className": "ReplicatedStorage",
-      "Vanta": {
-        "$path": "src/ReplicatedStorage/Vanta"
-      }
+      "Vanta": { "$path": "src/ReplicatedStorage/Vanta" }
     },
     "ServerScriptService": {
       "$className": "ServerScriptService",
-      "VantaReady": {
-        "$path": "src/ServerScriptService/VantaReady.luau"
+      "VantaReady": { "$path": "src/ServerScriptService/VantaReady.luau" }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "LoaderDemo": { "$path": "examples/LoaderDemo.client.luau" }
       }
     }
   }

@@ -2,28 +2,28 @@
 
 vanta creation
 
-Roblox loading screen kit, two layers:
+Roblox loading kit. Three layers, one theme:
 
-- **Boot screen** — `ReplicatedFirst` LocalScript. Removes Roblox's default
-  screen on frame one, paints a black floor before anything replicates,
-  staggers the wordmark in, runs the bar, fades to the world.
-- **Ring loader** — reusable module for everything after boot: teleports,
-  streaming waits, scene swaps.
+| Layer | File | What it is |
+|---|---|---|
+| Boot screen | `src/ReplicatedFirst/VantaLoader/init.client.luau` | Full-screen boot, kills Roblox's default screen on frame one |
+| Loader | `src/ReplicatedStorage/Vanta/Loader.luau` | The researched one — ring, bar, card, four styles |
+| Ring loader | `src/ReplicatedStorage/Vanta/LoadingScreen.luau` | Minimal spinner for post-boot waits |
 
-## Layout
+`RESEARCH.md` has the source-level teardown of what the script-UI libraries
+actually do. Every number in `Loader.luau` traces to a line in there.
 
 ```
 src/
-  ReplicatedFirst/
-    VantaLoader/init.client.luau   boot sequence (LocalScript)
-  ReplicatedStorage/
-    Vanta/init.luau                module root
-    Vanta/Theme.luau               palette, sizing, timing, wordmark
-    Vanta/LoadingScreen.luau       reusable ring loader
-  ServerScriptService/
-    VantaReady.luau                marks ReplicatedStorage on setup done
-default.project.json              Rojo tree
-aftman.toml                       rojo 7.5.1
+  ReplicatedFirst/VantaLoader/init.client.luau   boot screen
+  ReplicatedStorage/Vanta/init.luau              module root
+  ReplicatedStorage/Vanta/Loader.luau            main loader (comet/arc/dots/orbit)
+  ReplicatedStorage/Vanta/LoadingScreen.luau     minimal ring
+  ReplicatedStorage/Vanta/Theme.luau             palette, timing, wordmark
+  ServerScriptService/VantaReady.luau            ready handoff
+examples/LoaderDemo.client.luau                  every style, in sequence
+default.project.json                             Rojo tree
+aftman.toml                                      rojo 7.5.1
 ```
 
 ## Build
@@ -33,43 +33,73 @@ aftman install
 rojo build -o vvv.rbxlx
 ```
 
-Or `rojo serve` and connect from the Rojo plugin. Either way the tree lands
-in `ReplicatedFirst`, `ReplicatedStorage`, `ServerScriptService`.
-
-## How the boot screen ends
-
-Three ways out, first one wins:
-
-1. `ReplicatedStorage` attribute `VantaReady == true` → fade immediately.
-2. `Theme.MinBootSeconds` (1.6s) floor → the mark is never a flash.
-3. `Theme.MaxBootSeconds` (20s) ceiling → the screen can never wedge.
-
-`ServerScriptService/VantaReady.luau` sets that attribute. It's an attribute
-and not a `BindableEvent` on purpose: events fired before the client subscribes
-are gone forever, attributes are state and survive a late listener. Call
-`markReady()` from wherever your real setup ends.
-
-Asset preload is capped at `Theme.PreloadCapSeconds` (4s) so one slow decal
-can't hold the join.
-
-## Ring loader
+## Loader
 
 ```lua
-local Vanta = require(game.ReplicatedStorage.Vanta)
+local Vanta  = require(game.ReplicatedStorage.Vanta)
+local Loader = Vanta.Loader
 
-local ring = Vanta.LoadingScreen.new({ status = "teleporting" })
-ring:SetProgress(0.4)   -- darkens the veil, 0..1
-ring:SetStatus("waking")
-ring:Ready()            -- fades out and destroys itself
+local loader = Loader.new({
+    wordmark = "VVV",
+    tagline  = "vanta creation",
+    style    = "comet",         -- comet | arc | dots | orbit
+    dps      = 240,             -- 240 = Lumen-Modified, 550 = FriseX
+    steps    = { "preparing interface", "loading assets", "almost there" },
+    duration = 1.6,             -- seconds the fake phase runs
+})
+loader:Show()
 ```
 
-`{ blockInput = false }` lets clicks through. `{ autoSpin = false }` if you
-drive rotation yourself.
+Close it any of three ways:
+
+```lua
+-- a) timer
+loader:Ready()
+
+-- b) the truth, from ContentProvider
+Loader.preload(loader, workspace:GetDescendants(), "preloading world")
+
+-- c) manual milestones
+loader:SetProgress(0.35, "maps")
+loader:SetProgress(0.80, "sounds")
+loader:Ready()
+```
+
+`SetProgress` kills the fake climb permanently on first call — after real
+numbers exist the bar never inflates itself again, and it never walks
+backwards.
+
+## What makes it feel like the reference
+
+- **Fake climb is asymptotic** toward 0.92 (`1 - exp(-dt*2.2)`), so it moves
+  every frame, never stalls, never claims done.
+- **Hand-off snaps to 100** before fading so the bar can't vanish at 84%.
+- **Fade is Exponential/In** — dark holds, then drops. Same easing family
+  Rayfield uses for its window hand-off.
+- **Ring is geometry**, not a bitmap. `4965945816` and `10262657333` are what
+  Lumen and FriseX use; both are 40px and upscaled blurry. This draws a disc,
+  a UIGradient tail and a hole frame — crisp at any size, no CDN dependency.
+- **Sheen repeats forever** on the 4px track while loading, AirFlow-style.
+
+## Boot screen
+
+Self-terminating, three ways, first wins:
+
+1. `ReplicatedStorage` attribute `VantaReady == true` → fade immediately
+2. `Theme.MinBootSeconds` (1.6s) floor → the mark is never a flash
+3. `Theme.MaxBootSeconds` (20s) ceiling → can't wedge
+
+`ServerScriptService/VantaReady.luau` sets the attribute. It's an attribute
+and not a `BindableEvent` on purpose: events fired before the client
+subscribes are gone forever, attributes are state and survive a late listener.
+
+## Demo
+
+Drop `examples/LoaderDemo.client.luau` into `StarterPlayerScripts` (the Rojo
+tree already does). Cycles comet@240 → comet@550 → arc → dots → orbit →
+real-progress, clicking through each.
 
 ## Skin
 
-Everything visual lives in `Theme.luau` — wordmark, tagline, tracking, palette,
-bar width, ring size, all three timing floors. No loader file needs opening.
-
-`Theme.GlowTexture` is optional. Set it to a radial decal id for a real bloom;
-leave it empty and the loader builds a gradient glow with no asset dependency.
+`Vanta.Theme` for palette. Boot timing and camera in `Theme.luau`. Loader
+styling is per-instance through `Loader.new{}` — nothing is hardcoded.

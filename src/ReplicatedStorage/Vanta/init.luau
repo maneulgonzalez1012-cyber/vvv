@@ -4,6 +4,7 @@
 local Vanta = {}
 
 Vanta.Theme = require(script.Theme)
+Vanta.Loader = require(script.Loader)
 Vanta.LoadingScreen = require(script.LoadingScreen)
 
 return Vanta
