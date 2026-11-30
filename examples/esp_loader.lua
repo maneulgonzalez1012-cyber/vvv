@@ -21,7 +21,7 @@
 	survive a un force-push y siempre sirve el mismo contenido.
 ]]
 
-local REPO = "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/627f488"
+local REPO = "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/a4133ca"
 local RAYFIELD_URL = "https://sirius.menu/gen2"
 
 local env = (type(getgenv) == "function" and getgenv()) or _G
