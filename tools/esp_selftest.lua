@@ -341,6 +341,10 @@ InputBegan:Fire({ KeyCode = ctx.Enum.KeyCode.G }, true)
 check("el atajo no dispara con el evento procesado", ESP:Get("hitbox.enabled") == false)
 
 -- lectura de rutas
+-- la tecla por defecto es el EnumItem real (identidad, no copia)
+check("la tecla por defecto conserva su identidad",
+	ESP:Get("keys.esp") == ctx.Enum.KeyCode.F, tostring(ESP:Get("keys.esp")))
+
 check("una ruta inexistente devuelve nil", ESP:Get("esp.noExiste") == nil)
 check("una ruta inválida no se escribe", ESP:Set("esp.noExiste", 1) == false)
 
@@ -361,6 +365,12 @@ ESP:Set("esp.maxFOV", 5)
 RenderStepped:Fire()
 check("maxFOV descarta lo que está fuera de foco", countVisible("Line") == 0, countVisible("Line"))
 ESP:Set("esp.maxFOV", 0)
+
+-- después de Stop, el motor se puede volver a arrancar
+ESP:Start()
+RenderStepped:Fire()
+check("el motor vuelve a dibujar después de Stop", countVisible("Line") > 0, countVisible("Line"))
+ESP:Stop()
 
 print("---")
 print("fallos: " .. failures)

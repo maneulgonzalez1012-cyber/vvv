@@ -30,41 +30,65 @@ if type(env.ESP_RAYFIELD_URL) == "string" and env.ESP_RAYFIELD_URL ~= "" then
 	RAYFIELD_URL = env.ESP_RAYFIELD_URL
 end
 
-local function loadFrom(url, label)
+--[[
+	Carga una URL. Si strict es false y algo falla, devuelve nil y un
+	mensaje en vez de cortar el script: el motor puede seguir funcionando
+	sin GUI.
+]]
+local function loadFrom(url, label, strict)
 	local ok, src = pcall(game.HttpGet, game, url)
 	if not ok then
-		error("[" .. label .. "] HttpGet falló: " .. tostring(src) .. "\nURL: " .. url, 0)
+		local message = "[" .. label .. "] HttpGet falló: " .. tostring(src) .. "\nURL: " .. url
+		if strict then
+			error(message, 0)
+		end
+		warn(message)
+		return nil
 	end
 
 	local chunk, err = loadstring(src)
 	if not chunk then
-		error("[" .. label .. "] loadstring falló: " .. tostring(err) .. "\nURL: " .. url, 0)
+		local message = "[" .. label .. "] loadstring falló: " .. tostring(err) .. "\nURL: " .. url
+		if strict then
+			error(message, 0)
+		end
+		warn(message)
+		return nil
 	end
 
 	local ok2, result = pcall(chunk)
 	if not ok2 then
-		error("[" .. label .. "] error al ejecutar: " .. tostring(result) .. "\nURL: " .. url, 0)
+		local message = "[" .. label .. "] error al ejecutar: " .. tostring(result) .. "\nURL: " .. url
+		if strict then
+			error(message, 0)
+		end
+		warn(message)
+		return nil
 	end
 
 	return result
 end
 
--- 1) Rayfield Gen2
-local Rayfield = loadFrom(RAYFIELD_URL, "Rayfield")
-if type(Rayfield) ~= "table" or type(Rayfield.CreateWindow) ~= "function" then
-	error("[Rayfield] la librería no tiene CreateWindow — ¿URL cambiada? " .. RAYFIELD_URL, 0)
+-- 1) Rayfield Gen2: si no se puede cargar, el motor sigue igual (sin GUI)
+local Rayfield = loadFrom(RAYFIELD_URL, "Rayfield", false)
+if type(Rayfield) == "table" and type(Rayfield.CreateWindow) == "function" then
+	env.Rayfield = Rayfield
+else
+	Rayfield = nil
+	warn("[Rayfield] no se pudo cargar la GUI — el ESP sigue funcionando con los atajos")
 end
-env.Rayfield = Rayfield
 
--- 2) motor
-local ESP = loadFrom(REPO .. "/roblox/esp_hitbox.lua", "ESP")
+-- 2) motor: esto sí es obligatorio
+local ESP = loadFrom(REPO .. "/roblox/esp_hitbox.lua", "ESP", true)
 if type(ESP) ~= "table" then
 	error("[ESP] el script no devolvió el motor", 0)
 end
 env.ESP = ESP
 
 -- 3) GUI
-loadFrom(REPO .. "/examples/esp_rayfield.lua", "GUI")
+if Rayfield then
+	loadFrom(REPO .. "/examples/esp_rayfield.lua", "GUI", true)
+end
 
 print("[ESP] listo — F: ESP · G: hitbox · RightShift: panel")
 print("[ESP] render: " .. tostring(ESP:Get("esp.renderMode")) .. " (Auto usa Drawing si el executor lo tiene)")

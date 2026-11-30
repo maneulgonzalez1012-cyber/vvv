@@ -527,6 +527,11 @@ end
 
 function Esp:Start()
 	self.running = true
+
+	-- Stop() destruye el backend (la GUI borra el ScreenGui): si el motor
+	-- vuelve a arrancar hay que reconstruirlo, o los overlays se dibujan
+	-- dentro de una interfaz que ya no existe
+	self:ResetRenderer()
 end
 
 function Esp:Stop()

@@ -25,20 +25,35 @@
 local REPO = "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/627f488"
 local RAYFIELD = "https://sirius.menu/gen2"
 
-local function load(url, label)
+local function load(url, label, strict)
 	local ok, src = pcall(game.HttpGet, game, url)
 	if not ok then
-		error("[" .. label .. "] HttpGet falló: " .. tostring(src) .. "\nURL: " .. url, 0)
+		local message = "[" .. label .. "] HttpGet falló: " .. tostring(src) .. "\nURL: " .. url
+		if strict then
+			error(message, 0)
+		end
+		warn(message)
+		return nil
 	end
 
 	local chunk, err = loadstring(src)
 	if not chunk then
-		error("[" .. label .. "] loadstring falló: " .. tostring(err) .. "\nURL: " .. url, 0)
+		local message = "[" .. label .. "] loadstring falló: " .. tostring(err) .. "\nURL: " .. url
+		if strict then
+			error(message, 0)
+		end
+		warn(message)
+		return nil
 	end
 
 	local ok2, result = pcall(chunk)
 	if not ok2 then
-		error("[" .. label .. "] error al ejecutar: " .. tostring(result) .. "\nURL: " .. url, 0)
+		local message = "[" .. label .. "] error al ejecutar: " .. tostring(result) .. "\nURL: " .. url
+		if strict then
+			error(message, 0)
+		end
+		warn(message)
+		return nil
 	end
 
 	return result
@@ -46,13 +61,21 @@ end
 
 local env = (type(getgenv) == "function" and getgenv()) or _G
 
--- 1) Rayfield Gen2 (la GUI real)
-env.Rayfield = load(RAYFIELD, "Rayfield")
+-- 1) Rayfield Gen2 (la GUI real): si falla, el motor sigue igual
+local Rayfield = load(RAYFIELD, "Rayfield", false)
+if type(Rayfield) == "table" and type(Rayfield.CreateWindow) == "function" then
+	env.Rayfield = Rayfield
+else
+	Rayfield = nil
+	warn("[Rayfield] no se pudo cargar la GUI — el ESP sigue funcionando con los atajos")
+end
 
 -- 2) motor (se autostartea: ESP + hitbox)
-env.ESP = load(REPO .. "/roblox/esp_hitbox.lua", "ESP")
+env.ESP = load(REPO .. "/roblox/esp_hitbox.lua", "ESP", true)
 
 -- 3) GUI sobre el motor
-load(REPO .. "/examples/esp_rayfield.lua", "GUI")
+if Rayfield then
+	load(REPO .. "/examples/esp_rayfield.lua", "GUI", true)
+end
 
 print("[ESP] listo — F: ESP · G: hitbox · RightShift: panel")
