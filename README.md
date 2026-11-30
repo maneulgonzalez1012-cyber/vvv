@@ -299,7 +299,7 @@ eliminarlo: es tu cuenta y la decisión es tuya.
 
 ```lua
 loadstring(game:HttpGet(
-  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/9d9af21/examples/de_turbo_loader.lua"
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/d641d4c/examples/de_turbo_loader.lua"
 ))()
 ```
 
@@ -307,7 +307,7 @@ Solo el motor, sin panel:
 
 ```lua
 loadstring(game:HttpGet(
-  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/9d9af21/roblox/de_turbo.lua"
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/d641d4c/roblox/de_turbo.lua"
 ))()
 ```
 

@@ -25,7 +25,7 @@
 	pero ningún script de este tipo es invisible, y la cuenta es tuya.
 ]]
 
-local REPO = "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/9d9af21"
+local REPO = "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/d641d4c"
 local RAYFIELD_URL = "https://sirius.menu/gen2"
 
 local env = (type(getgenv) == "function" and getgenv()) or _G
