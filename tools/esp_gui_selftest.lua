@@ -79,6 +79,19 @@ local registry = {
 	toggleHideCalls = 0,
 }
 
+--[[
+	Handle de un elemento.
+
+	La semántica viene de la documentación de Gen2 y no es la misma para
+	todos:
+
+	- toggle, slider, input: Set(valor, skipCallback?) dispara el callback
+	- dropdown: .value es SIEMPRE una tabla, aunque el callback recibe la
+	  opción suelta en modo simple
+	- keybind: Set(valor, skipChanged?) dispara onChanged, nunca el
+	  callback de pulsación
+	- color picker: el callback recibe (color, alpha)
+]]
 local function makeHandle(kind, props)
 	local handle = {
 		__kind = kind,
@@ -88,6 +101,25 @@ local function makeHandle(kind, props)
 	table.insert(registry[kind], handle)
 
 	function handle:Set(value, skipCallback)
+		if kind == "dropdowns" then
+			-- el valor guardado siempre es una tabla
+			local selection = type(value) == "table" and value or { value }
+			self.value = selection
+			if not skipCallback and self.__props.callback then
+				-- en modo simple el callback recibe la opción suelta
+				self.__props.callback(selection[1])
+			end
+			return self
+		end
+
+		if kind == "keybinds" then
+			self.value = value
+			if not skipCallback and self.__props.onChanged then
+				self.__props.onChanged(value)
+			end
+			return self
+		end
+
 		self.value = value
 		if not skipCallback and self.__props.callback then
 			self.__props.callback(value)
