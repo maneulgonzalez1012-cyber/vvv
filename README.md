@@ -92,7 +92,7 @@ los errores de red y de `loadstring` con el URL incluido:
 
 ```lua
 loadstring(game:HttpGet(
-  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/75dbf72/examples/esp_loader.lua"
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/b1e540c/examples/esp_loader.lua"
 ))()
 ```
 
@@ -142,8 +142,8 @@ commit entero no hace falta y la URL se acorta 33 caracteres.
 
 | Forma | URL | Nota |
 |---|---|---|
-| directa | `https://raw.githubusercontent.com/OWNER/REPO/75dbf72/ruta` | va al archivo, sin redirect |
-| con redirect | `https://github.com/OWNER/REPO/raw/75dbf72/ruta` | además abre en el navegador |
+| directa | `https://raw.githubusercontent.com/OWNER/REPO/b1e540c/ruta` | va al archivo, sin redirect |
+| con redirect | `https://github.com/OWNER/REPO/raw/b1e540c/ruta` | además abre en el navegador |
 | móvil | `https://raw.githubusercontent.com/OWNER/REPO/RAMA/ruta` | la más corta, pero se mueve con cada push |
 
 `game:HttpGet` sigue redirects, así que las dos primeras funcionan igual
