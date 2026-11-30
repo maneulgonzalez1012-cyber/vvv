@@ -360,6 +360,16 @@ check("el store aplica los valores leídos",
 	tostring(ESP:Get("esp.maxDistance")) .. "/" .. tostring(ESP:Get("hitbox.scope")))
 check("el store cuenta las claves aplicadas", appliedCount >= 2, appliedCount)
 
+-- un valor que no es número (un archivo de config editado a mano) se
+-- repara con el valor por defecto
+ESP:Set("esp.maxDistance", "no soy un numero")
+check("un valor inválido se repara con el default",
+	ESP:Get("esp.maxDistance") == 400, ESP:Get("esp.maxDistance"))
+ESP:Set("esp.maxDistance", 12345)
+check("un valor fuera de rango se clampa",
+	ESP:Get("esp.maxDistance") == 5000, ESP:Get("esp.maxDistance"))
+ESP:Set("esp.maxDistance", 400)
+
 -- el FOV máximo descarta lo que está muy lejos
 ESP:Set("esp.maxFOV", 5)
 RenderStepped:Fire()

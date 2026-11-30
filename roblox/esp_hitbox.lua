@@ -341,12 +341,18 @@ end
 function Config.validate(cfg)
 	local fixes = {}
 
-	local function fixNumber(path, minValue, maxValue)
+	local function fixNumber(path, minValue, maxValue, fallback)
 		local value = Config.get(cfg, path)
-		local normalized = clampNumber(value, minValue, maxValue, value)
+		-- sin fallback, un valor que no es número (un archivo de config
+		-- editado a mano, por ejemplo) queda como está y rompe el motor
+		local normalized = clampNumber(value, minValue, maxValue, fallback)
 		if normalized ~= value then
 			Config.set(cfg, path, normalized)
-			table.insert(fixes, path .. " fuera de rango -> " .. tostring(normalized))
+			local reason = "fuera de rango"
+			if tonumber(value) == nil then
+				reason = "no es un numero"
+			end
+			table.insert(fixes, path .. " " .. reason .. " -> " .. tostring(normalized))
 		end
 	end
 
