@@ -3,7 +3,7 @@
 
 	LA LÍNEA MÁS CORTA QUE SIRVE (pegar y ejecutar):
 
-		loadstring(game:HttpGet("https://sirius.menu/gen2"))();loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/da65ce3/roblox/esp_hitbox.lua"))();loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/da65ce3/examples/esp_rayfield.lua"))()
+		loadstring(game:HttpGet("https://sirius.menu/gen2"))();loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/b4e2e0d/roblox/esp_hitbox.lua"))();loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/b4e2e0d/examples/esp_rayfield.lua"))()
 
 	Esa línea no avisa nada si falla: si el script no carga, no vas a saber
 	si fue la red, el DNS o el propio script. Para eso está la versión de
@@ -22,7 +22,7 @@
 	del commit no hace falta para el raw.
 ]]
 
-local REPO = "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/da65ce3"
+local REPO = "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/b4e2e0d"
 local RAYFIELD = "https://sirius.menu/gen2"
 
 local function load(url, label, strict)
