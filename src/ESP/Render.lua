@@ -13,6 +13,9 @@
 		target:setHealth(rect, color)
 		target:setText(kind, text, position, color, size, centered, outline)
 		target:setTracer(from, to, color, thickness)
+		target:setCircle(kind, x, y, radius, color, thickness, filled)
+		target:setLine(index, fromX, fromY, toX, toY, color, thickness)
+		target:setLineCount(count)
 		target:hideAll()
 		target:destroy()
 
@@ -24,10 +27,18 @@ local Players = game:GetService("Players")
 local Render = {}
 Render.__index = Render
 
+--[[
+	Cuántas líneas libres tiene cada target. Cubren el esqueleto (14 en
+	R15), el indicador fuera de pantalla (3) y margen.
+]]
+local LINE_POOL = 24
+
+-- kinds de texto y de círculo que existen en cada target
+local TEXT_KINDS = { "name", "distance", "item", "offscreen" }
+local CIRCLE_KINDS = { "head", "fov" }
+
 -- forward declaration: los backends arman sus targets con decorate()
 local decorate
-
-local COLOR_KEYS = { "box", "health", "name", "distance", "tracer" }
 
 --------------------------------------------------------------------------
 -- backend Drawing
@@ -62,11 +73,34 @@ local function newDrawingTarget()
 		table.insert(target.corners, makeDrawing("Line"))
 	end
 
+	target.pool = {}
+	for _ = 1, LINE_POOL do
+		table.insert(target.pool, makeDrawing("Line"))
+	end
+
 	target.healthBg = makeDrawing("Square")
 	target.health = makeDrawing("Square")
-	target.name = makeDrawing("Text")
-	target.distance = makeDrawing("Text")
 	target.tracer = makeDrawing("Line")
+
+	target.circles = {}
+	for _, kind in ipairs(CIRCLE_KINDS) do
+		local circle = makeDrawing("Circle")
+		if circle then
+			circle.Filled = false
+		end
+		target.circles[kind] = circle
+	end
+
+	target.texts = {}
+	for _, kind in ipairs(TEXT_KINDS) do
+		local text = makeDrawing("Text")
+		if text then
+			text.Center = true
+			text.Outline = true
+			text.Size = Vector2.new(0, 13)
+		end
+		target.texts[kind] = text
+	end
 
 	if target.healthBg then
 		target.healthBg.Filled = true
@@ -75,16 +109,6 @@ local function newDrawingTarget()
 	end
 	if target.health then
 		target.health.Filled = true
-	end
-	if target.name then
-		target.name.Center = true
-		target.name.Outline = true
-		target.name.Size = Vector2.new(0, 13)
-	end
-	if target.distance then
-		target.distance.Center = true
-		target.distance.Outline = true
-		target.distance.Size = Vector2.new(0, 12)
 	end
 
 	return target
@@ -121,7 +145,9 @@ local function new(className, properties, parent)
 	for key, value in pairs(properties or {}) do
 		instance[key] = value
 	end
-	instance.Parent = parent
+	if parent then
+		instance.Parent = parent
+	end
 	return instance
 end
 
@@ -179,6 +205,17 @@ function GuiBackend:newTarget()
 		}, root)
 	end
 
+	target.pool = {}
+	for i = 1, LINE_POOL do
+		target.pool[i] = new("Frame", {
+			BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(1, 1),
+			Position = UDim2.fromOffset(0, 0),
+		}, root)
+	end
+
 	target.healthBg = new("Frame", {
 		BackgroundColor3 = Color3.fromRGB(0, 0, 0),
 		BackgroundTransparency = 0.35,
@@ -192,29 +229,39 @@ function GuiBackend:newTarget()
 		Size = UDim2.fromOffset(1, 1),
 	}, root)
 
-	target.name = new("TextLabel", {
-		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamMedium,
-		TextSize = 13,
-		TextColor3 = Color3.fromRGB(255, 255, 255),
-		TextStrokeTransparency = 0.6,
-		TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Size = UDim2.fromOffset(240, 16),
-		Position = UDim2.fromOffset(-120, 0),
-	}, root)
+	target.circles = {}
+	for _, kind in ipairs(CIRCLE_KINDS) do
+		local circle = new("Frame", {
+			BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Size = UDim2.fromOffset(10, 10),
+			Position = UDim2.fromOffset(0, 0),
+		}, root)
+		new("UICorner", { CornerRadius = UDim.new(1, 0) }, circle)
+		local stroke = new("UIStroke", {
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			Thickness = 1,
+			Color = Color3.fromRGB(255, 255, 255),
+			Transparency = 0,
+		}, circle)
+		target.circles[kind] = { frame = circle, stroke = stroke }
+	end
 
-	target.distance = new("TextLabel", {
-		BackgroundTransparency = 1,
-		Font = Enum.Font.Gotham,
-		TextSize = 12,
-		TextColor3 = Color3.fromRGB(190, 190, 190),
-		TextStrokeTransparency = 0.6,
-		TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Size = UDim2.fromOffset(240, 14),
-		Position = UDim2.fromOffset(-120, 0),
-	}, root)
+	target.texts = {}
+	for _, kind in ipairs(TEXT_KINDS) do
+		target.texts[kind] = new("TextLabel", {
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamMedium,
+			TextSize = 13,
+			TextColor3 = Color3.fromRGB(255, 255, 255),
+			TextStrokeTransparency = 0.6,
+			TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Size = UDim2.fromOffset(240, 16),
+			Position = UDim2.fromOffset(-120, 0),
+		}, root)
+	end
 
 	target.tracer = new("Frame", {
 		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
@@ -235,7 +282,7 @@ function GuiBackend:destroy()
 end
 
 --------------------------------------------------------------------------
--- interfaz común de targets
+-- aplicación por backend
 --------------------------------------------------------------------------
 
 local function applyBoxToDrawing(target, rect, color, thickness, style, cornerSize)
@@ -335,7 +382,7 @@ local function applyHealthToGui(target, rect, color)
 end
 
 local function applyTextToDrawing(target, kind, text, position, color, size, centered, outline)
-	local drawing = target[kind]
+	local drawing = target.texts[kind]
 	if not drawing then
 		return
 	end
@@ -344,16 +391,12 @@ local function applyTextToDrawing(target, kind, text, position, color, size, cen
 	drawing.Size = Vector2.new(0, size)
 	drawing.Center = centered and true or false
 	drawing.Outline = outline and true or false
-	if centered then
-		drawing.Position = Vector2.new(position.X, position.Y)
-	else
-		drawing.Position = Vector2.new(position.X, position.Y)
-	end
+	drawing.Position = Vector2.new(position.X, position.Y)
 	drawing.Visible = true
 end
 
 local function applyTextToGui(target, kind, text, position, color, size, centered, outline)
-	local label = target[kind]
+	local label = target.texts[kind]
 	if not label then
 		return
 	end
@@ -380,13 +423,66 @@ local function applyTracerToGui(target, from, to, color, thickness)
 	local dx = to.X - from.X
 	local dy = to.Y - from.Y
 	local length = math.sqrt(dx * dx + dy * dy)
-	local angle = math.deg(math.atan2(dy, dx))
+	local angle = math.deg(math.atan(dy, dx))
 
 	target.tracer.BackgroundColor3 = color
 	target.tracer.Position = UDim2.fromOffset((from.X + to.X) * 0.5, (from.Y + to.Y) * 0.5)
 	target.tracer.Size = UDim2.fromOffset(length, thickness)
 	target.tracer.Rotation = angle
 	target.tracer.Visible = true
+end
+
+local function applyCircleToDrawing(target, kind, x, y, radius, color, thickness, filled)
+	local circle = target.circles[kind]
+	if not circle then
+		return
+	end
+	circle.Position = Vector2.new(x, y)
+	circle.Radius = radius
+	circle.Color = color
+	circle.Thickness = thickness
+	circle.Filled = filled and true or false
+	circle.Visible = true
+end
+
+local function applyCircleToGui(target, kind, x, y, radius, color, thickness, filled)
+	local entry = target.circles[kind]
+	if not entry then
+		return
+	end
+	entry.frame.Position = UDim2.fromOffset(x - radius, y - radius)
+	entry.frame.Size = UDim2.fromOffset(radius * 2, radius * 2)
+	entry.frame.BackgroundColor3 = color
+	entry.frame.BackgroundTransparency = filled and 0 or 1
+	entry.stroke.Color = color
+	entry.stroke.Thickness = thickness
+	entry.stroke.Transparency = filled and 1 or 0
+	entry.frame.Visible = true
+end
+
+local function applyLineToDrawing(target, index, fromX, fromY, toX, toY, color, thickness)
+	local drawing = target.pool[index]
+	if not drawing then
+		return
+	end
+	setLine(drawing, fromX, fromY, toX, toY, color, thickness)
+end
+
+local function applyLineToGui(target, index, fromX, fromY, toX, toY, color, thickness)
+	local frame = target.pool[index]
+	if not frame then
+		return
+	end
+	local dx = toX - fromX
+	local dy = toY - fromY
+	local length = math.sqrt(dx * dx + dy * dy)
+	local angle = math.deg(math.atan(dy, dx))
+
+	frame.BackgroundColor3 = color
+	frame.Position = UDim2.fromOffset((fromX + toX) * 0.5, (fromY + toY) * 0.5)
+	frame.Size = UDim2.fromOffset(length, thickness)
+	frame.Rotation = angle
+	frame.Visible = true
 end
 
 local function hideDrawing(target)
@@ -396,14 +492,24 @@ local function hideDrawing(target)
 	for _, drawing in ipairs(target.corners) do
 		drawing.Visible = false
 	end
-	for _, key in ipairs(COLOR_KEYS) do
-		local element = target[key]
-		if element and element.Visible ~= nil then
-			element.Visible = false
+	for _, drawing in ipairs(target.pool) do
+		drawing.Visible = false
+	end
+	for _, drawing in pairs(target.texts) do
+		if drawing then
+			drawing.Visible = false
+		end
+	end
+	for _, drawing in pairs(target.circles) do
+		if drawing then
+			drawing.Visible = false
 		end
 	end
 	if target.healthBg then
 		target.healthBg.Visible = false
+	end
+	if target.health then
+		target.health.Visible = false
 	end
 	if target.tracer then
 		target.tracer.Visible = false
@@ -414,11 +520,18 @@ local function hideGui(target)
 	target.box.Visible = false
 	target.healthBg.Visible = false
 	target.health.Visible = false
-	target.name.Visible = false
-	target.distance.Visible = false
 	target.tracer.Visible = false
 	for _, frame in ipairs(target.corners) do
 		frame.Visible = false
+	end
+	for _, frame in ipairs(target.pool) do
+		frame.Visible = false
+	end
+	for _, label in pairs(target.texts) do
+		label.Visible = false
+	end
+	for _, entry in pairs(target.circles) do
+		entry.frame.Visible = false
 	end
 end
 
@@ -439,6 +552,17 @@ decorate = function(target, kind)
 		function target:setTracer(from, to, color, thickness)
 			applyTracerToDrawing(self, from, to, color, thickness)
 		end
+		function target:setCircle(circleKind, x, y, radius, color, thickness, filled)
+			applyCircleToDrawing(self, circleKind, x, y, radius, color, thickness, filled)
+		end
+		function target:setLine(index, fromX, fromY, toX, toY, color, thickness)
+			applyLineToDrawing(self, index, fromX, fromY, toX, toY, color, thickness)
+		end
+		function target:setLineCount(count)
+			for index = count + 1, #self.pool do
+				self.pool[index].Visible = false
+			end
+		end
 		function target:hideAll()
 			hideDrawing(self)
 		end
@@ -449,17 +573,20 @@ decorate = function(target, kind)
 			for _, drawing in ipairs(self.corners) do
 				drawing:Remove()
 			end
+			for _, drawing in ipairs(self.pool) do
+				drawing:Remove()
+			end
+			for _, drawing in pairs(self.texts) do
+				drawing:Remove()
+			end
+			for _, drawing in pairs(self.circles) do
+				drawing:Remove()
+			end
 			if self.healthBg then
 				self.healthBg:Remove()
 			end
 			if self.health then
 				self.health:Remove()
-			end
-			if self.name then
-				self.name:Remove()
-			end
-			if self.distance then
-				self.distance:Remove()
 			end
 			if self.tracer then
 				self.tracer:Remove()
@@ -477,6 +604,17 @@ decorate = function(target, kind)
 		end
 		function target:setTracer(from, to, color, thickness)
 			applyTracerToGui(self, from, to, color, thickness)
+		end
+		function target:setCircle(circleKind, x, y, radius, color, thickness, filled)
+			applyCircleToGui(self, circleKind, x, y, radius, color, thickness, filled)
+		end
+		function target:setLine(index, fromX, fromY, toX, toY, color, thickness)
+			applyLineToGui(self, index, fromX, fromY, toX, toY, color, thickness)
+		end
+		function target:setLineCount(count)
+			for index = count + 1, #self.pool do
+				self.pool[index].Visible = false
+			end
 		end
 		function target:hideAll()
 			hideGui(self)

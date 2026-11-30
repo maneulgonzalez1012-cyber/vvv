@@ -50,21 +50,27 @@ loadstring(game:HttpGet(REPO .. "/examples/nova_demo.lua"))()
 
 ## ESP + Hitbox expander
 
-Motor propio para Roblox: ESP de jugadores (caja, vida, nombre, distancia,
-tracer, check de visibilidad) y expansor de hitbox (raíz, cuerpo completo y
-hitbox de cámara).
+Motor propio para Roblox: ESP de jugadores (caja, vida, huesos, tracer,
+check de visibilidad, chams, objetos) y expansor de hitbox (raíz, cuerpo
+completo, grupos, boosts, hitbox de cámara y de mira).
+
+La **GUI es Rayfield Gen2 real** (`https://sirius.menu/gen2`), no una copia:
+el motor no trae panel, la ventana se arma con la librería oficial.
 
 ### Archivos
 
 | Archivo | Qué es |
 |---|---|
-| `src/ESP/` | fuente modular (8 módulos) |
+| `src/ESP/` | fuente modular (10 módulos) |
 | `tools/build_esp.py` | empaquetador → `roblox/esp_hitbox.lua` |
 | `roblox/esp_hitbox.lua` | artefacto de un solo `loadstring` |
-| `examples/esp_loader.lua` | carga segura (URL pineada a commit) |
+| `examples/esp_rayfield.lua` | GUI Rayfield Gen2 del motor |
+| `examples/esp_loader.lua` | carga segura: Rayfield + motor + GUI |
 | `examples/esp_loader_short.lua` | carga corta, una línea + variante con control de errores |
 | `examples/esp_nova_demo.lua` | control del motor desde NOVA UI |
-| `tools/esp_selftest.lua` | banco de pruebas contra un mock de Roblox |
+| `tools/esp_mock.lua` | mock de Roblox que usan los tests |
+| `tools/esp_selftest.lua` | banco de pruebas del motor |
+| `tools/esp_gui_selftest.lua` | banco de pruebas de la GUI de Rayfield |
 
 ### Uso
 
@@ -74,18 +80,60 @@ La línea más corta que sirve:
 loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/381d3d9/roblox/esp_hitbox.lua"))()
 ```
 
-El motor se autostartea: ya dibuja el ESP y arma su panel propio. Con
-`getgenv().ESP_AUTOSTART = false` queda apagado y se arranca a mano con
-`ESP:Start()`.
+Eso carga **solo el motor**: dibuja el ESP, escucha los atajos y expone la
+API. Para tener la ventana de Rayfield, se carga la GUI:
 
-O el loader, que reporta los errores de red y de `loadstring` con el URL
-incluido, y si detecta NOVA UI cargado le pasa el control al framework:
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/381d3d9/examples/esp_rayfield.lua"))()
+```
+
+O el loader, que hace las tres cosas (Rayfield Gen2 → motor → GUI) y reporta
+los errores de red y de `loadstring` con el URL incluido:
 
 ```lua
 loadstring(game:HttpGet(
   "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/6e25a8f/examples/esp_loader.lua"
 ))()
 ```
+
+El motor se autostartea. Con `getgenv().ESP_AUTOSTART = false` queda apagado
+y se arranca a mano con `ESP:Start()`.
+
+### Rayfield Gen2
+
+La GUI usa la librería oficial, canal **stable**:
+
+```lua
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/gen2"))()
+```
+
+Versión verificada: **v1.2.6** (`a53d90b`). El canal preview
+(`https://sirius.menu/gen2-preview`) se puede usar poniendo
+`getgenv().ESP_RAYFIELD_URL` antes de cargar.
+
+API que usa la GUI (confirmada contra la documentación oficial):
+
+| Llamada | Para qué |
+|---|---|
+| `Rayfield:CreateWindow(props)` | ventana (`name`, `subtitle`, `sidebarLayout`, `theme`, `showName`) |
+| `window:CreateTab(props)` | pestañas ESP / Hitbox / Objetos / Ajustes |
+| `tab:CreateSection(props)` | secciones |
+| `tab:CreateToggle(props)` | booleanos |
+| `tab:CreateSlider(props)` | números (`range`, `increment`, `suffix`) |
+| `tab:CreateDropdown(props)` | enums (`options`) |
+| `tab:CreateColorPicker(props)` | colores (`color`) |
+| `tab:CreateKeybind(props)` | teclas (`value`, `onChanged`) |
+| `tab:CreateStat(props)` / `tab:CreateText(props)` | estado en vivo |
+| `tab:CreateButton(props)` | acciones |
+| `window:Notify(props)` | avisos |
+| `window:ToggleHide()` | mostrar/ocultar la ventana |
+
+Cada handle expone `.value` y `Set(valor, skipCallback?)`. La GUI usa el
+segundo argumento para sincronizar sin disparar el callback otra vez.
+
+La persistencia la maneja el motor (`ESP:SaveConfig` / `ESP:LoadConfig`),
+no Rayfield: Rayfield guardaría cada elemento por flag y el motor guarda la
+configuración completa, así que usar los dos a la vez los hace pisar.
 
 ### URL corta
 
@@ -106,14 +154,21 @@ API:
 ```lua
 ESP:Get("esp.maxDistance")            -- leer
 ESP:Set("esp.boxStyle", "Corners")    -- escribir (valida y clampa)
-ESP:OnChanged(function(path, value) end)
+ESP:OnChanged(function(path, value) end)   -- avisar de cada cambio
+ESP:OnPanelToggle(function() end)           -- la GUI se registra acá
+ESP:TogglePanel()                    -- la GUI muestra/oculta la ventana
 ESP:RestoreHitbox()                   -- devuelve las hitboxes a su tamaño
 ESP:ResetConfig()                     -- vuelve a los defaults
-ESP:BuildPanel() / ESP:TogglePanel()  -- panel propio
+ESP:SaveConfig() / ESP:LoadConfig()  -- persistencia (writefile/readfile)
+ESP:Stop() / ESP:Destroy()           -- para todo y restaura
 ```
 
-Si NOVA UI ya está cargado, el motor **no** arma su panel: el control se
-hace desde `examples/esp_nova_demo.lua`.
+La GUI de Rayfield se registra con `ESP:OnPanelToggle`: el atajo de panel
+del motor dispara ese evento y la ventana se oculta. Si no hay GUI
+registrada, `ESP:TogglePanel()` no hace nada y el motor sigue funcionando.
+
+Si NOVA UI ya está cargado, el control se puede hacer también desde
+`examples/esp_nova_demo.lua` (componentes reales de NOVA).
 
 ### Teclas
 
@@ -121,9 +176,11 @@ hace desde `examples/esp_nova_demo.lua`.
 |---|---|
 | `F` | ESP on/off |
 | `G` | Hitbox expander on/off |
-| `RightShift` | Mostrar/ocultar el panel |
+| `RightShift` | Mostrar/ocultar la ventana |
 
-Las tres se reasignan desde el panel (pestaña *Teclas*).
+Las tres se reasignan desde la pestaña *Ajustes* de la GUI. El motor las
+escucha globalmente (`UserInputService.InputBegan`): funcionan aunque la
+ventana esté oculta, y no disparan con un `TextBox` focalizado.
 
 ### Qué replica al servidor y qué no
 
@@ -174,12 +231,25 @@ Todo lo que depende del juego o del build vive en `src/ESP/Config.lua`:
 ### Build y verificación
 
 ```sh
-python3 tools/build_esp.py                             # src/ESP/ -> roblox/esp_hitbox.lua
-lua tools/esp_selftest.lua roblox/esp_hitbox.lua      # 30 checks contra un mock de Roblox
+python3 tools/build_esp.py                                  # src/ESP/ -> roblox/esp_hitbox.lua
+lua tools/esp_selftest.lua roblox/esp_hitbox.lua           # 52 checks del motor
+lua tools/esp_gui_selftest.lua roblox/esp_hitbox.lua examples/esp_rayfield.lua  # 31 checks
 ```
 
 El build falla si el artefacto usa `script` (ese global no existe tras el
 empaquetado) o si un módulo queda fuera del orden topológico. No hay runtime
 de Luau en CI: la compuerta es el self-test, que ejercita el motor real
 contra un mock de `Players`, `Workspace`, `RunService`, `Instance`,
-`Drawing`, `Vector3`, `CFrame` y `Enum`.
+`Drawing`, `Vector3`, `CFrame` y `Enum` (`tools/esp_mock.lua`).
+
+El segundo test corre la GUI real contra un mock de Rayfield Gen2 que
+respeta la API documentada: verifica que la ventana y los cuatro tabs se
+crean, que cada control apunta a una ruta de configuración existente, que
+mover un control escribe en la configuración del motor, que cambiar la
+configuración desde el motor mueve el control, y que el atajo de panel
+llama a `window:ToggleHide()`.
+
+Lo que **no** se puede verificar sin Roblox: el render real (Drawing vs
+GUI), la replicación de las hitboxes al servidor, la resolución de la URL
+`raw.githubusercontent.com` desde el executor y el comportamiento visual de
+la ventana de Rayfield. Eso se prueba a mano en un executor.

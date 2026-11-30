@@ -6,22 +6,19 @@
 		local ESP = loadstring(game:HttpGet("<URL>/roblox/esp_hitbox.lua"))()
 		ESP:Start()
 
-	La API pública:
+	El motor NO trae GUI: la interfaz la arma Rayfield Gen2 por fuera
+	(examples/esp_rayfield.lua) y se engancha con la API de acá.
 
 		ESP:Start()            arranca el loop de render y los keybinds
 		ESP:Stop()             para todo y restaura las hitboxes
-		ESP:Destroy()          libera overlays, panel y conexiones
+		ESP:Destroy()          libera overlays y conexiones
 		ESP:Get("esp.maxDistance")
 		ESP:Set("esp.boxStyle", "Corners")
-		ESP:OnChanged(fn)      fn(path, value)
+		ESP:OnChanged(fn)      fn(path, value) cuando cambia la config
+		ESP:OnPanelToggle(fn)  la GUI se registra acá para togglear la ventana
+		ESP:TogglePanel()      dispara el evento de la GUI
 		ESP:RestoreHitbox()    devuelve las hitboxes a su tamaño original
 		ESP:ResetConfig()      vuelve a los valores por defecto
-		ESP:BuildPanel()       panel propio (si no hay NOVA UI cargado)
-		ESP:TogglePanel()
-
-	Si NOVA UI ya está en el entorno, el panel propio no se arma: se supone
-	que examples/esp_nova_demo.lua arma el suyo con los componentes del
-	framework.
 
 	Variables de entorno:
 
@@ -35,12 +32,16 @@ local Config = require(script.Config)
 local Esp = require(script.Esp)
 local Hitbox = require(script.Hitbox)
 local Input = require(script.Input)
-local Panel = require(script.Panel)
+local Store = require(script.Store)
 
 local ESP = {}
 ESP.__index = ESP
 
-ESP.VERSION = "1.0.0"
+ESP.VERSION = "2.0.0"
+
+-- el módulo de persistencia queda expuesto para que la GUI o un script
+-- externo puedan exportar la configuración
+ESP.Store = nil
 
 --------------------------------------------------------------------------
 -- construcción
@@ -52,11 +53,12 @@ local config = Config.new()
 local esp
 local hitbox
 local input
-local panel
+local scheduleSave
 
 local ctx = {
 	config = config,
 	listeners = {},
+	panelListeners = {},
 }
 
 local function notify(path, value)
@@ -88,22 +90,40 @@ function ctx.set(path, value)
 	end
 	if string.sub(path, 1, 5) == "keys." then
 		ESP:Rebind()
-		if panel then
-			panel:Refresh()
-		end
 	end
 
 	notify(path, value)
+	scheduleSave()
 	return true
 end
 
 esp = Esp.new(ctx)
 hitbox = Hitbox.new(ctx)
 input = Input.new(ctx)
-panel = nil
 
-ctx.input = input
 ctx.engine = ESP
+
+ESP.Store = Store
+
+--------------------------------------------------------------------------
+-- persistencia
+--------------------------------------------------------------------------
+
+--[[
+	Guarda con delay: arrastrar un slider dispara decenas de cambios por
+	segundo y no tiene sentido escribir el archivo en cada uno.
+]]
+local saveTimer = nil
+
+scheduleSave = function()
+	if saveTimer then
+		return
+	end
+	saveTimer = task.delay(1.5, function()
+		saveTimer = nil
+		Store.write(config)
+	end)
+end
 
 --------------------------------------------------------------------------
 -- loop
@@ -158,13 +178,62 @@ function ESP:Set(path, value)
 	return ctx.set(path, value)
 end
 
+--[[
+	Se dispara cuando cambia un valor de la configuración.
+]]
 function ESP:OnChanged(callback)
 	table.insert(ctx.listeners, callback)
 	return callback
 end
 
+--[[
+	La GUI (Rayfield Gen2) se registra acá para recibir el pedido de
+	mostrar/ocultar la ventana.
+]]
+function ESP:OnPanelToggle(callback)
+	table.insert(ctx.panelListeners, callback)
+	return callback
+end
+
+--[[
+	Dispara el evento de la GUI. Si no hay ninguna registrada, no pasa
+	nada: el motor funciona igual sin interfaz.
+]]
+function ESP:TogglePanel()
+	for _, listener in ipairs(ctx.panelListeners) do
+		local ok, err = pcall(listener)
+		if not ok then
+			warn("[ESP] error en listener de panel:", err)
+		end
+	end
+end
+
 function ESP:GetConfig()
 	return config
+end
+
+--[[
+	Guarda la configuración a disco (si el executor tiene writefile).
+]]
+function ESP:SaveConfig()
+	return Store.write(config)
+end
+
+--[[
+	Carga la configuración de disco. Devuelve cuántas claves se aplicaron.
+
+	Los valores entran por ctx.set: así los listeners de la GUI se
+	disparan y los atajos se reasignan si cambió una tecla.
+]]
+function ESP:LoadConfig()
+	local values = Store.read()
+	local applied = Store.apply(values, function(path, value)
+		return ctx.set(path, value)
+	end)
+	if applied > 0 then
+		notify("config", config)
+	end
+	return applied
 end
 
 function ESP:Start()
@@ -175,6 +244,10 @@ function ESP:Start()
 	input:Start()
 	esp:Start()
 	hitbox:Start()
+
+	-- la carga va antes del rebind: si el archivo trae otras teclas,
+	-- los atajos tienen que quedar con las de la config guardada
+	ESP:LoadConfig()
 	ESP:Rebind()
 
 	connection = RunService.RenderStepped:Connect(onRenderStep)
@@ -194,10 +267,6 @@ end
 
 function ESP:Destroy()
 	ESP:Stop()
-	if panel then
-		panel:Close()
-		panel = nil
-	end
 	return ESP
 end
 
@@ -225,48 +294,9 @@ function ESP:ResetConfig()
 	esp:ResetRenderer()
 	hitbox:restoreAll()
 	ESP:Rebind()
-	if panel then
-		panel:Refresh()
-	end
 	notify("config", config)
+	scheduleSave()
 	return ESP
-end
-
---[[
-	Panel propio. Si NOVA está cargado se deja el panel en manos del
-	framework (examples/esp_nova_demo.lua).
-]]
-function ESP:BuildPanel()
-	if panel then
-		return panel
-	end
-
-	local env = (type(getgenv) == "function" and getgenv()) or _G
-	if env.NOVA then
-		return nil
-	end
-
-	panel = Panel.new(ctx)
-	panel:Build()
-	return panel
-end
-
-function ESP:GetPanel()
-	return panel
-end
-
-function ESP:TogglePanel()
-	if panel and not panel.built then
-		panel = nil
-	end
-	if not panel then
-		ESP:BuildPanel()
-		if not panel then
-			return nil
-		end
-	end
-	panel:Toggle()
-	return panel
 end
 
 --------------------------------------------------------------------------
@@ -278,7 +308,6 @@ env.ESP = ESP
 
 if env.ESP_AUTOSTART ~= false then
 	ESP:Start()
-	ESP:BuildPanel()
 end
 
 return ESP

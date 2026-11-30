@@ -255,4 +255,42 @@ function Util.distanceText(studs)
 	return string.format("%d studs", Util.round(studs))
 end
 
+--[[
+	Distancia focal de la cámara en píxeles: sirve para traducir un radio
+	en studs a píxeles a una distancia dada.
+]]
+function Util.focal(camera)
+	local viewport = camera.ViewportSize
+	return (viewport.Y * 0.5) / math.tan(math.rad(camera.FieldOfView) * 0.5)
+end
+
+--[[
+	Ping del jugador en ms. La API no existe en todos los clientes, así
+	que va con pcall y devuelve nil si no está.
+]]
+function Util.ping(player)
+	local ok, value = pcall(function()
+		return player:GetNetworkPing()
+	end)
+	if ok and type(value) == "number" then
+		return Util.round(value)
+	end
+	return nil
+end
+
+--[[
+	Nombre del equipo/equipo en la mano del personaje, o nil.
+]]
+function Util.toolName(character)
+	if not character then
+		return nil
+	end
+	for _, child in ipairs(character:GetChildren()) do
+		if child:IsA("Tool") then
+			return child.Name
+		end
+	end
+	return nil
+end
+
 return Util

@@ -1,12 +1,14 @@
 --[[
 	ESP + Hitbox expander — para Roblox.
 	Generado por tools/build_esp.py — NO EDITAR A MANO.
-	Fuente: src/ESP/ (8 módulos)
+	Fuente: src/ESP/ (10 módulos)
 
 	Cargar:
 		local ESP = loadstring(game:HttpGet("<URL>/roblox/esp_hitbox.lua"))()
 
 	Autostart activo. getgenv().ESP_AUTOSTART = false lo desactiva.
+	La GUI es Rayfield Gen2 (examples/esp_rayfield.lua): este
+	artefacto no trae panel propio.
 ]]
 
 local __esp_modules = {}
@@ -34,8 +36,8 @@ __esp_modules["Config"] = function()
 	ESP.Config — valores por defecto y validación.
 
 	Todo lo que dependa del juego, del executor o del build vive acá.
-	La lógica (ESP, Hitbox, Panel) nunca escribe un valor por defecto en
-	su propio código: siempre pasa por esta tabla.
+	La lógica (ESP, Hitbox) nunca escribe un valor por defecto en su
+	propio código: siempre pasa por esta tabla.
 
 	Rutas: "esp.boxStyle", "hitbox.scale", "keys.esp".
 ]]
@@ -56,7 +58,8 @@ local Config = {}
 
 	hitbox.partMode:
 		"Root"    -> solo HumanoidRootPart.
-		"Body"    -> root + torso + cabeza + extremidades (R6 y R15).
+		"Body"    -> raíz + torso + cabeza + extremidades.
+		"Custom"  -> decide cada grupo con useRoot/useHead/useTorso/useLimb.
 
 	esp.renderMode:
 		"Auto"    -> Drawing si el executor lo expone, si no GUI (Frames).
@@ -79,12 +82,49 @@ Config.DEFAULTS = {
 		showHealth = true,
 		showTracer = false,
 		tracerColor = Color3.fromRGB(255, 255, 255),
+		showTool = false,
+		showPing = false,
+		outlineText = true,
+
+		-- esqueleto
+		bones = false,
+		boneColor = Color3.fromRGB(255, 255, 255),
+
+		-- chams: Highlight de Roblox, se ve a través de las paredes
+		chams = false,
+		chamsColor = Color3.fromRGB(255, 90, 90),
+		chamsTransparency = 0.65,
+		chamsOutline = true,
+		chamsOutlineColor = Color3.fromRGB(255, 255, 255),
+		chamsOutlineTransparency = 0.15,
+
+		-- indicador fuera de pantalla
+		offscreen = false,
+		offscreenColor = Color3.fromRGB(255, 200, 60),
+
+		-- círculo de FOV
+		fovCircle = false,
+		fovCircleColor = Color3.fromRGB(255, 255, 255),
+
+		-- punto en la cabeza
+		headDot = false,
+		headDotSize = 3,
+		headDotColor = Color3.fromRGB(255, 80, 80),
+
+		-- objetos tirados en el mundo (tools sueltos)
+		items = false,
+		itemsMaxDistance = 250,
+		itemColor = Color3.fromRGB(120, 220, 255),
+
+		-- línea que arranca en los pies del objetivo
+		snapLine = false,
+
+		-- check de visibilidad
 		visibleCheck = false,
 		visibleColor = Color3.fromRGB(90, 255, 130),
 		hiddenColor = Color3.fromRGB(255, 90, 90),
 		nameColor = Color3.fromRGB(255, 255, 255),
 		distanceColor = Color3.fromRGB(190, 190, 190),
-		outlineText = true,
 	},
 
 	hitbox = {
@@ -92,19 +132,35 @@ Config.DEFAULTS = {
 		scope = "Enemies",
 		partMode = "Root",
 		scale = 4,
+
+		-- grupos (solo se usan con partMode = "Custom")
+		useRoot = true,
+		useHead = true,
+		useTorso = true,
+		useLimb = true,
+
+		-- multiplicadores extra por grupo
+		headBoost = 1,
+		torsoBoost = 1,
+		limbBoost = 1,
+
+		-- 0 = instantáneo, 0.9 = interpolación lenta
+		smooth = 0,
+
 		invisible = true,
 		hideBody = false,
 		keepCollision = true,
+
+		-- hitbox anclada a la cámara
 		cameraHitbox = false,
 		cameraHitboxSize = 8,
 		cameraHitboxOffset = 0,
+
+		-- hitbox en el punto de mira (sigue la cámara a distancia fija)
+		lookHitbox = false,
+		lookHitboxSize = 4,
+		lookHitboxDistance = 30,
 	},
-	-- hitbox.invisible oculta la parte raíz (no se ve igual, es invisible de
-	-- fábrica). hitbox.hideBody además oculta torso, cabeza y extremidades:
-	-- eso SÍ se replica al server cuando el scope es "Local", o sea que tu
-	-- avatar queda invisible para los demás.
-	-- hitbox.keepCollision conserva el CanCollide original: en tu propio
-	-- personaje ponerlo false te hace caer al vacío.
 
 	keys = {
 		esp = Enum.KeyCode.F,
@@ -126,17 +182,49 @@ Config.GAME = {
 Config.VALID = {
 	boxStyle = { "Full", "Corners" },
 	scope = { "Local", "Enemies", "All" },
-	partMode = { "Root", "Body" },
+	partMode = { "Root", "Body", "Custom" },
 	renderMode = { "Auto", "Drawing", "Gui" },
 }
 
 --[[
-	Copia profunda. Las tablas con Color3 se copian por referencia (son
-	objetos inmutables en la práctica), el resto se clona a mano para no
-	depender de deepcopy de Luau.
+	¿El valor es un tipo de Roblox (Color3, EnumItem, Vector3...)?
+
+	En Roblox estos tipos son "userdata" para type(), pero en los mocks
+	de prueba son tablas con metatable. La regla que sirve para los dos
+	mundos: si la tabla tiene metatable, es un valor de Roblox y se copia
+	por referencia. Copiarlo a mano perdería el metatable y el valor
+	dejaria de ser un Color3 de verdad.
+]]
+local function isRobloxValue(value)
+	if type(value) ~= "table" then
+		return false
+	end
+	-- Color3, Vector3, CFrame: tienen metatable
+	if getmetatable(value) ~= nil then
+		return true
+	end
+	-- EnumItem: en Roblox es userdata, en los mocks es una tabla con
+	-- Name. Ninguna tabla de configuración tiene un campo Name, así que
+	-- la regla es segura y mantiene la identidad de las teclas.
+	if type(value.Name) == "string" and value.Value ~= nil then
+		return true
+	end
+	return false
+end
+
+--[[
+	Copia profunda de la configuración.
+
+	Las sub-tablas (esp, hitbox, keys) se clonan a mano para no depender
+	de deepcopy de Luau. Los valores de Roblox (Color3, EnumItem) se
+	copian por referencia: son inmutables en la práctica y clonarlos
+	perdería el tipo.
 ]]
 function Config.clone(value)
 	if type(value) ~= "table" then
+		return value
+	end
+	if isRobloxValue(value) then
 		return value
 	end
 	local out = {}
@@ -165,7 +253,34 @@ function Config.get(root, path)
 end
 
 --[[
+	¿La ruta existe en DEFAULTS?
+
+	Las rutas se validan contra la forma de la configuración: si una
+	ruta no existe, escribir en ella crearía una clave fantasma que
+	nadie lee (y que ni siquiera se puede guardar bien).
+]]
+function Config.exists(path)
+	local node = Config.DEFAULTS
+	for part in string.gmatch(path, "[^%.]+") do
+		if type(node) ~= "table" then
+			return false
+		end
+		local ok, value = pcall(function()
+			return node[part]
+		end)
+		if not ok or value == nil then
+			return false
+		end
+		node = value
+	end
+	return true
+end
+
+--[[
 	Escribe una ruta con puntos. Devuelve true si se escribió.
+
+	Las rutas que no existen en DEFAULTS se rechazan: una configuración
+	con claves inventadas rompe la validación y la persistencia.
 ]]
 function Config.set(root, path, value)
 	local parts = {}
@@ -173,6 +288,9 @@ function Config.set(root, path, value)
 		table.insert(parts, part)
 	end
 	if #parts == 0 then
+		return false
+	end
+	if not Config.exists(path) then
 		return false
 	end
 	local node = root
@@ -231,30 +349,67 @@ function Config.validate(cfg)
 		table.insert(fixes, path .. " invalido -> " .. tostring(allowed[1]))
 	end
 
+	local function fixBoolean(path)
+		local value = Config.get(cfg, path)
+		if value ~= true and value ~= false then
+			Config.set(cfg, path, false)
+			table.insert(fixes, path .. " no es booleano -> false")
+		end
+	end
+
 	fixNumber("esp.maxDistance", 0, 5000, 400)
 	fixNumber("esp.maxFOV", 0, 2000, 0)
 	fixNumber("esp.thickness", 1, 6, 1)
 	fixNumber("esp.cornerSize", 2, 80, 12)
+	fixNumber("esp.headDotSize", 1, 30, 3)
+	fixNumber("esp.chamsTransparency", 0, 1, 0.65)
+	fixNumber("esp.chamsOutlineTransparency", 0, 1, 0.15)
+	fixNumber("esp.itemsMaxDistance", 0, 2000, 250)
+
 	fixNumber("hitbox.scale", 0.25, 20, 4)
+	fixNumber("hitbox.headBoost", 0.25, 10, 1)
+	fixNumber("hitbox.torsoBoost", 0.25, 10, 1)
+	fixNumber("hitbox.limbBoost", 0.25, 10, 1)
+	fixNumber("hitbox.smooth", 0, 0.95, 0)
 	fixNumber("hitbox.cameraHitboxSize", 1, 100, 8)
 	fixNumber("hitbox.cameraHitboxOffset", -50, 50, 0)
+	fixNumber("hitbox.lookHitboxSize", 0.5, 50, 4)
+	fixNumber("hitbox.lookHitboxDistance", 1, 500, 30)
 
 	fixEnum("esp.boxStyle", Config.VALID.boxStyle)
 	fixEnum("esp.renderMode", Config.VALID.renderMode)
 	fixEnum("hitbox.scope", Config.VALID.scope)
 	fixEnum("hitbox.partMode", Config.VALID.partMode)
 
-	local espEnabled = Config.get(cfg, "esp.enabled")
-	if espEnabled ~= true and espEnabled ~= false then
-		Config.set(cfg, "esp.enabled", false)
-		table.insert(fixes, "esp.enabled no es booleano -> false")
-	end
+	fixBoolean("esp.enabled")
+	fixBoolean("esp.bones")
+	fixBoolean("esp.chams")
+	fixBoolean("esp.chamsOutline")
+	fixBoolean("esp.offscreen")
+	fixBoolean("esp.fovCircle")
+	fixBoolean("esp.headDot")
+	fixBoolean("esp.items")
+	fixBoolean("esp.snapLine")
+	fixBoolean("esp.showName")
+	fixBoolean("esp.showDistance")
+	fixBoolean("esp.showHealth")
+	fixBoolean("esp.showTracer")
+	fixBoolean("esp.showTool")
+	fixBoolean("esp.showPing")
+	fixBoolean("esp.teamCheck")
+	fixBoolean("esp.visibleCheck")
+	fixBoolean("esp.outlineText")
 
-	local hitboxEnabled = Config.get(cfg, "hitbox.enabled")
-	if hitboxEnabled ~= true and hitboxEnabled ~= false then
-		Config.set(cfg, "hitbox.enabled", false)
-		table.insert(fixes, "hitbox.enabled no es booleano -> false")
-	end
+	fixBoolean("hitbox.enabled")
+	fixBoolean("hitbox.useRoot")
+	fixBoolean("hitbox.useHead")
+	fixBoolean("hitbox.useTorso")
+	fixBoolean("hitbox.useLimb")
+	fixBoolean("hitbox.invisible")
+	fixBoolean("hitbox.hideBody")
+	fixBoolean("hitbox.keepCollision")
+	fixBoolean("hitbox.cameraHitbox")
+	fixBoolean("hitbox.lookHitbox")
 
 	return cfg, fixes
 end
@@ -532,7 +687,277 @@ function Util.distanceText(studs)
 	return string.format("%d studs", Util.round(studs))
 end
 
+--[[
+	Distancia focal de la cámara en píxeles: sirve para traducir un radio
+	en studs a píxeles a una distancia dada.
+]]
+function Util.focal(camera)
+	local viewport = camera.ViewportSize
+	return (viewport.Y * 0.5) / math.tan(math.rad(camera.FieldOfView) * 0.5)
+end
+
+--[[
+	Ping del jugador en ms. La API no existe en todos los clientes, así
+	que va con pcall y devuelve nil si no está.
+]]
+function Util.ping(player)
+	local ok, value = pcall(function()
+		return player:GetNetworkPing()
+	end)
+	if ok and type(value) == "number" then
+		return Util.round(value)
+	end
+	return nil
+end
+
+--[[
+	Nombre del equipo/equipo en la mano del personaje, o nil.
+]]
+function Util.toolName(character)
+	if not character then
+		return nil
+	end
+	for _, child in ipairs(character:GetChildren()) do
+		if child:IsA("Tool") then
+			return child.Name
+		end
+	end
+	return nil
+end
+
 return Util
+end
+
+-- =====================================================
+-- Bones
+-- =====================================================
+__esp_modules["Bones"] = function()
+--[[
+	ESP.Bones — esqueleto de los rigs de Roblox.
+
+	No hay un "bone" en Roblox: el esqueleto son las partes del personaje y
+	las líneas que las unen. Hay dos rigs estándar:
+
+		R6  -> Head, Torso, Left/Right Arm, Left/Right Leg
+		R15 -> Head, UpperTorso, LowerTorso, UpperArm/LowerArm/Hand,
+		      UpperLeg/LowerLeg/Foot
+
+	El módulo devuelve solo los pares que existen en el personaje, así que
+	el mismo código sirve para rigs viejos, R15 y avatares custom.
+]]
+
+local Bones = {}
+
+Bones.R6 = {
+	{ "Head", "Torso" },
+	{ "Torso", "Left Arm" },
+	{ "Torso", "Right Arm" },
+	{ "Torso", "Left Leg" },
+	{ "Torso", "Right Leg" },
+}
+
+Bones.R15 = {
+	{ "Head", "UpperTorso" },
+	{ "UpperTorso", "LowerTorso" },
+	{ "LowerTorso", "LeftUpperArm" },
+	{ "LowerTorso", "RightUpperArm" },
+	{ "LowerTorso", "LeftUpperLeg" },
+	{ "LowerTorso", "RightUpperLeg" },
+	{ "LeftUpperArm", "LeftLowerArm" },
+	{ "LeftLowerArm", "LeftHand" },
+	{ "RightUpperArm", "RightLowerArm" },
+	{ "RightLowerArm", "RightHand" },
+	{ "LeftUpperLeg", "LeftLowerLeg" },
+	{ "LeftLowerLeg", "LeftFoot" },
+	{ "RightUpperLeg", "RightLowerLeg" },
+	{ "RightLowerLeg", "RightFoot" },
+}
+
+--[[
+	¿El personaje usa R15?
+]]
+function Bones.isR15(character)
+	return character ~= nil and character:FindFirstChild("UpperTorso") ~= nil
+end
+
+--[[
+	Devuelve el mapa de links que corresponde al rig del personaje.
+]]
+function Bones.map(character)
+	if Bones.isR15(character) then
+		return Bones.R15
+	end
+	return Bones.R6
+end
+
+--[[
+	Links reales del personaje: pares {parteA, parteB} que existen.
+
+	Devuelve una tabla vacía si el personaje no tiene partes válidas.
+]]
+function Bones.links(character)
+	local links = {}
+	if not character then
+		return links
+	end
+
+	for _, pair in ipairs(Bones.map(character)) do
+		local from = character:FindFirstChild(pair[1])
+		local to = character:FindFirstChild(pair[2])
+		if from and to and from:IsA("BasePart") and to:IsA("BasePart") then
+			table.insert(links, { from, to })
+		end
+	end
+
+	return links
+end
+
+--[[
+	Parte de la cabeza, o nil.
+]]
+function Bones.head(character)
+	if not character then
+		return nil
+	end
+	return character:FindFirstChild("Head")
+end
+
+return Bones
+end
+
+-- =====================================================
+-- Chams
+-- =====================================================
+__esp_modules["Chams"] = function()
+--[[
+	ESP.Chams — resaltado de personajes a través de la geometría.
+
+	Se apoya en la instancia Highlight de Roblox: no dibuja nada, le dice
+	al motor que resalte el modelo. Con DepthMode = AlwaysOnTop el
+	resaltado se ve a través de las paredes, que es justo lo que hace un
+	chams.
+
+	El Highlight se parentiza en el PlayerGui: si se deja en el workspace
+	el motor lo trata como pieza del mundo y puede borrarlo.
+]]
+
+local Players = game:GetService("Players")
+
+local Chams = {}
+Chams.__index = Chams
+
+local HIGHLIGHT_NAME = "VVV_Chams"
+
+function Chams.new(ctx)
+	local self = setmetatable({}, Chams)
+
+	self.ctx = ctx
+	self.config = ctx.config
+	self.highlights = {} -- character -> Highlight
+
+	return self
+end
+
+function Chams:parent()
+	local player = Players.LocalPlayer
+	if not player then
+		return nil
+	end
+	local playerGui = player:FindFirstChildOfClass("PlayerGui")
+	if not playerGui then
+		playerGui = player:WaitForChild("PlayerGui")
+	end
+	return playerGui
+end
+
+--[[
+	Devuelve el Highlight del personaje, creándolo si hace falta.
+]]
+function Chams:get(character)
+	local highlight = self.highlights[character]
+	if highlight and highlight.Parent then
+		return highlight
+	end
+
+	local parent = self:parent()
+	if not parent then
+		return nil
+	end
+
+	highlight = Instance.new("Highlight")
+	highlight.Name = HIGHLIGHT_NAME
+	highlight.Adornee = character
+	highlight.FillTransparency = 0.65
+	highlight.OutlineTransparency = 0.15
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	highlight.Parent = parent
+
+	self.highlights[character] = highlight
+	return highlight
+end
+
+--[[
+	Aplica la configuración a un personaje. Devuelve true si el chams
+	quedó activo.
+]]
+function Chams:apply(character)
+	local cfg = self.config.esp
+
+	if not cfg.chams then
+		self:remove(character)
+		return false
+	end
+
+	local highlight = self:get(character)
+	if not highlight then
+		return false
+	end
+
+	highlight.Adornee = character
+	highlight.FillColor = cfg.chamsColor
+	highlight.FillTransparency = cfg.chamsTransparency
+	highlight.OutlineColor = cfg.chamsOutlineColor
+	highlight.OutlineTransparency = cfg.chamsOutline and cfg.chamsOutlineTransparency or 1
+	highlight.Enabled = true
+	return true
+end
+
+function Chams:remove(character)
+	local highlight = self.highlights[character]
+	if not highlight then
+		return
+	end
+	if highlight.Parent then
+		highlight:Destroy()
+	end
+	self.highlights[character] = nil
+end
+
+--[[
+	Sincroniza los chams con la lista de personajes visibles.
+]]
+function Chams:sync(characters)
+	local seen = {}
+
+	for _, character in ipairs(characters) do
+		seen[character] = true
+		self:apply(character)
+	end
+
+	for character, _ in pairs(self.highlights) do
+		if not seen[character] then
+			self:remove(character)
+		end
+	end
+end
+
+function Chams:Stop()
+	for character, _ in pairs(self.highlights) do
+		self:remove(character)
+	end
+end
+
+return Chams
 end
 
 -- =====================================================
@@ -554,6 +979,9 @@ __esp_modules["Render"] = function()
 		target:setHealth(rect, color)
 		target:setText(kind, text, position, color, size, centered, outline)
 		target:setTracer(from, to, color, thickness)
+		target:setCircle(kind, x, y, radius, color, thickness, filled)
+		target:setLine(index, fromX, fromY, toX, toY, color, thickness)
+		target:setLineCount(count)
 		target:hideAll()
 		target:destroy()
 
@@ -565,10 +993,18 @@ local Players = game:GetService("Players")
 local Render = {}
 Render.__index = Render
 
+--[[
+	Cuántas líneas libres tiene cada target. Cubren el esqueleto (14 en
+	R15), el indicador fuera de pantalla (3) y margen.
+]]
+local LINE_POOL = 24
+
+-- kinds de texto y de círculo que existen en cada target
+local TEXT_KINDS = { "name", "distance", "item", "offscreen" }
+local CIRCLE_KINDS = { "head", "fov" }
+
 -- forward declaration: los backends arman sus targets con decorate()
 local decorate
-
-local COLOR_KEYS = { "box", "health", "name", "distance", "tracer" }
 
 --------------------------------------------------------------------------
 -- backend Drawing
@@ -603,11 +1039,34 @@ local function newDrawingTarget()
 		table.insert(target.corners, makeDrawing("Line"))
 	end
 
+	target.pool = {}
+	for _ = 1, LINE_POOL do
+		table.insert(target.pool, makeDrawing("Line"))
+	end
+
 	target.healthBg = makeDrawing("Square")
 	target.health = makeDrawing("Square")
-	target.name = makeDrawing("Text")
-	target.distance = makeDrawing("Text")
 	target.tracer = makeDrawing("Line")
+
+	target.circles = {}
+	for _, kind in ipairs(CIRCLE_KINDS) do
+		local circle = makeDrawing("Circle")
+		if circle then
+			circle.Filled = false
+		end
+		target.circles[kind] = circle
+	end
+
+	target.texts = {}
+	for _, kind in ipairs(TEXT_KINDS) do
+		local text = makeDrawing("Text")
+		if text then
+			text.Center = true
+			text.Outline = true
+			text.Size = Vector2.new(0, 13)
+		end
+		target.texts[kind] = text
+	end
 
 	if target.healthBg then
 		target.healthBg.Filled = true
@@ -616,16 +1075,6 @@ local function newDrawingTarget()
 	end
 	if target.health then
 		target.health.Filled = true
-	end
-	if target.name then
-		target.name.Center = true
-		target.name.Outline = true
-		target.name.Size = Vector2.new(0, 13)
-	end
-	if target.distance then
-		target.distance.Center = true
-		target.distance.Outline = true
-		target.distance.Size = Vector2.new(0, 12)
 	end
 
 	return target
@@ -662,7 +1111,9 @@ local function new(className, properties, parent)
 	for key, value in pairs(properties or {}) do
 		instance[key] = value
 	end
-	instance.Parent = parent
+	if parent then
+		instance.Parent = parent
+	end
 	return instance
 end
 
@@ -720,6 +1171,17 @@ function GuiBackend:newTarget()
 		}, root)
 	end
 
+	target.pool = {}
+	for i = 1, LINE_POOL do
+		target.pool[i] = new("Frame", {
+			BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(1, 1),
+			Position = UDim2.fromOffset(0, 0),
+		}, root)
+	end
+
 	target.healthBg = new("Frame", {
 		BackgroundColor3 = Color3.fromRGB(0, 0, 0),
 		BackgroundTransparency = 0.35,
@@ -733,29 +1195,39 @@ function GuiBackend:newTarget()
 		Size = UDim2.fromOffset(1, 1),
 	}, root)
 
-	target.name = new("TextLabel", {
-		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamMedium,
-		TextSize = 13,
-		TextColor3 = Color3.fromRGB(255, 255, 255),
-		TextStrokeTransparency = 0.6,
-		TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Size = UDim2.fromOffset(240, 16),
-		Position = UDim2.fromOffset(-120, 0),
-	}, root)
+	target.circles = {}
+	for _, kind in ipairs(CIRCLE_KINDS) do
+		local circle = new("Frame", {
+			BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Size = UDim2.fromOffset(10, 10),
+			Position = UDim2.fromOffset(0, 0),
+		}, root)
+		new("UICorner", { CornerRadius = UDim.new(1, 0) }, circle)
+		local stroke = new("UIStroke", {
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			Thickness = 1,
+			Color = Color3.fromRGB(255, 255, 255),
+			Transparency = 0,
+		}, circle)
+		target.circles[kind] = { frame = circle, stroke = stroke }
+	end
 
-	target.distance = new("TextLabel", {
-		BackgroundTransparency = 1,
-		Font = Enum.Font.Gotham,
-		TextSize = 12,
-		TextColor3 = Color3.fromRGB(190, 190, 190),
-		TextStrokeTransparency = 0.6,
-		TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Size = UDim2.fromOffset(240, 14),
-		Position = UDim2.fromOffset(-120, 0),
-	}, root)
+	target.texts = {}
+	for _, kind in ipairs(TEXT_KINDS) do
+		target.texts[kind] = new("TextLabel", {
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamMedium,
+			TextSize = 13,
+			TextColor3 = Color3.fromRGB(255, 255, 255),
+			TextStrokeTransparency = 0.6,
+			TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Size = UDim2.fromOffset(240, 16),
+			Position = UDim2.fromOffset(-120, 0),
+		}, root)
+	end
 
 	target.tracer = new("Frame", {
 		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
@@ -776,7 +1248,7 @@ function GuiBackend:destroy()
 end
 
 --------------------------------------------------------------------------
--- interfaz común de targets
+-- aplicación por backend
 --------------------------------------------------------------------------
 
 local function applyBoxToDrawing(target, rect, color, thickness, style, cornerSize)
@@ -876,7 +1348,7 @@ local function applyHealthToGui(target, rect, color)
 end
 
 local function applyTextToDrawing(target, kind, text, position, color, size, centered, outline)
-	local drawing = target[kind]
+	local drawing = target.texts[kind]
 	if not drawing then
 		return
 	end
@@ -885,16 +1357,12 @@ local function applyTextToDrawing(target, kind, text, position, color, size, cen
 	drawing.Size = Vector2.new(0, size)
 	drawing.Center = centered and true or false
 	drawing.Outline = outline and true or false
-	if centered then
-		drawing.Position = Vector2.new(position.X, position.Y)
-	else
-		drawing.Position = Vector2.new(position.X, position.Y)
-	end
+	drawing.Position = Vector2.new(position.X, position.Y)
 	drawing.Visible = true
 end
 
 local function applyTextToGui(target, kind, text, position, color, size, centered, outline)
-	local label = target[kind]
+	local label = target.texts[kind]
 	if not label then
 		return
 	end
@@ -921,13 +1389,66 @@ local function applyTracerToGui(target, from, to, color, thickness)
 	local dx = to.X - from.X
 	local dy = to.Y - from.Y
 	local length = math.sqrt(dx * dx + dy * dy)
-	local angle = math.deg(math.atan2(dy, dx))
+	local angle = math.deg(math.atan(dy, dx))
 
 	target.tracer.BackgroundColor3 = color
 	target.tracer.Position = UDim2.fromOffset((from.X + to.X) * 0.5, (from.Y + to.Y) * 0.5)
 	target.tracer.Size = UDim2.fromOffset(length, thickness)
 	target.tracer.Rotation = angle
 	target.tracer.Visible = true
+end
+
+local function applyCircleToDrawing(target, kind, x, y, radius, color, thickness, filled)
+	local circle = target.circles[kind]
+	if not circle then
+		return
+	end
+	circle.Position = Vector2.new(x, y)
+	circle.Radius = radius
+	circle.Color = color
+	circle.Thickness = thickness
+	circle.Filled = filled and true or false
+	circle.Visible = true
+end
+
+local function applyCircleToGui(target, kind, x, y, radius, color, thickness, filled)
+	local entry = target.circles[kind]
+	if not entry then
+		return
+	end
+	entry.frame.Position = UDim2.fromOffset(x - radius, y - radius)
+	entry.frame.Size = UDim2.fromOffset(radius * 2, radius * 2)
+	entry.frame.BackgroundColor3 = color
+	entry.frame.BackgroundTransparency = filled and 0 or 1
+	entry.stroke.Color = color
+	entry.stroke.Thickness = thickness
+	entry.stroke.Transparency = filled and 1 or 0
+	entry.frame.Visible = true
+end
+
+local function applyLineToDrawing(target, index, fromX, fromY, toX, toY, color, thickness)
+	local drawing = target.pool[index]
+	if not drawing then
+		return
+	end
+	setLine(drawing, fromX, fromY, toX, toY, color, thickness)
+end
+
+local function applyLineToGui(target, index, fromX, fromY, toX, toY, color, thickness)
+	local frame = target.pool[index]
+	if not frame then
+		return
+	end
+	local dx = toX - fromX
+	local dy = toY - fromY
+	local length = math.sqrt(dx * dx + dy * dy)
+	local angle = math.deg(math.atan(dy, dx))
+
+	frame.BackgroundColor3 = color
+	frame.Position = UDim2.fromOffset((fromX + toX) * 0.5, (fromY + toY) * 0.5)
+	frame.Size = UDim2.fromOffset(length, thickness)
+	frame.Rotation = angle
+	frame.Visible = true
 end
 
 local function hideDrawing(target)
@@ -937,14 +1458,24 @@ local function hideDrawing(target)
 	for _, drawing in ipairs(target.corners) do
 		drawing.Visible = false
 	end
-	for _, key in ipairs(COLOR_KEYS) do
-		local element = target[key]
-		if element and element.Visible ~= nil then
-			element.Visible = false
+	for _, drawing in ipairs(target.pool) do
+		drawing.Visible = false
+	end
+	for _, drawing in pairs(target.texts) do
+		if drawing then
+			drawing.Visible = false
+		end
+	end
+	for _, drawing in pairs(target.circles) do
+		if drawing then
+			drawing.Visible = false
 		end
 	end
 	if target.healthBg then
 		target.healthBg.Visible = false
+	end
+	if target.health then
+		target.health.Visible = false
 	end
 	if target.tracer then
 		target.tracer.Visible = false
@@ -955,11 +1486,18 @@ local function hideGui(target)
 	target.box.Visible = false
 	target.healthBg.Visible = false
 	target.health.Visible = false
-	target.name.Visible = false
-	target.distance.Visible = false
 	target.tracer.Visible = false
 	for _, frame in ipairs(target.corners) do
 		frame.Visible = false
+	end
+	for _, frame in ipairs(target.pool) do
+		frame.Visible = false
+	end
+	for _, label in pairs(target.texts) do
+		label.Visible = false
+	end
+	for _, entry in pairs(target.circles) do
+		entry.frame.Visible = false
 	end
 end
 
@@ -980,6 +1518,17 @@ decorate = function(target, kind)
 		function target:setTracer(from, to, color, thickness)
 			applyTracerToDrawing(self, from, to, color, thickness)
 		end
+		function target:setCircle(circleKind, x, y, radius, color, thickness, filled)
+			applyCircleToDrawing(self, circleKind, x, y, radius, color, thickness, filled)
+		end
+		function target:setLine(index, fromX, fromY, toX, toY, color, thickness)
+			applyLineToDrawing(self, index, fromX, fromY, toX, toY, color, thickness)
+		end
+		function target:setLineCount(count)
+			for index = count + 1, #self.pool do
+				self.pool[index].Visible = false
+			end
+		end
 		function target:hideAll()
 			hideDrawing(self)
 		end
@@ -990,17 +1539,20 @@ decorate = function(target, kind)
 			for _, drawing in ipairs(self.corners) do
 				drawing:Remove()
 			end
+			for _, drawing in ipairs(self.pool) do
+				drawing:Remove()
+			end
+			for _, drawing in pairs(self.texts) do
+				drawing:Remove()
+			end
+			for _, drawing in pairs(self.circles) do
+				drawing:Remove()
+			end
 			if self.healthBg then
 				self.healthBg:Remove()
 			end
 			if self.health then
 				self.health:Remove()
-			end
-			if self.name then
-				self.name:Remove()
-			end
-			if self.distance then
-				self.distance:Remove()
 			end
 			if self.tracer then
 				self.tracer:Remove()
@@ -1018,6 +1570,17 @@ decorate = function(target, kind)
 		end
 		function target:setTracer(from, to, color, thickness)
 			applyTracerToGui(self, from, to, color, thickness)
+		end
+		function target:setCircle(circleKind, x, y, radius, color, thickness, filled)
+			applyCircleToGui(self, circleKind, x, y, radius, color, thickness, filled)
+		end
+		function target:setLine(index, fromX, fromY, toX, toY, color, thickness)
+			applyLineToGui(self, index, fromX, fromY, toX, toY, color, thickness)
+		end
+		function target:setLineCount(count)
+			for index = count + 1, #self.pool do
+				self.pool[index].Visible = false
+			end
 		end
 		function target:hideAll()
 			hideGui(self)
@@ -1068,9 +1631,13 @@ __esp_modules["Esp"] = function()
 
 		- caja (completa o de esquinas) alrededor del personaje
 		- barra de vida pegada a la izquierda de la caja
-		- nombre y distancia
-		- tracer desde el centro inferior de la pantalla
-		- color distinto cuando el objetivo está tapado por geometría
+		- esqueleto (huesos) entre las partes del rig
+		- punto sobre la cabeza
+		- tracer / snap line
+		- nombre, distancia, equipo en la mano y ping
+		- indicador en el borde cuando el objetivo está fuera de pantalla
+		- chams (Highlight de Roblox, se ve a través de las paredes)
+		- círculo de FOV y ESP de objetos tirados en el mundo
 
 	La caja se calcula con el AABB del personaje en espacio mundo y se
 	proyecta a mano (ver Util.project). Los accessories no entran en el
@@ -1080,11 +1647,21 @@ __esp_modules["Esp"] = function()
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 
-local Util = __esp_require("Util")
+local Bones = __esp_require("Bones")
+local Chams = __esp_require("Chams")
 local Render = __esp_require("Render")
+local Util = __esp_require("Util")
 
 local Esp = {}
 Esp.__index = Esp
+
+local NOTHING = {}
+
+-- cada cuánto se refresca la lista de objetos sueltos (segundos)
+local ITEM_SCAN_INTERVAL = 1
+
+-- tope de objetos dibujados por frame
+local ITEM_DRAW_LIMIT = 40
 
 function Esp.new(ctx)
 	local self = setmetatable({}, Esp)
@@ -1092,7 +1669,16 @@ function Esp.new(ctx)
 	self.ctx = ctx
 	self.config = ctx.config
 	self.backend = Render.new(ctx.config.esp.renderMode)
+	self.chams = Chams.new(ctx)
+
 	self.targets = {}
+	self.itemTargets = {}
+	self.overlayTarget = nil
+
+	self.items = {}
+	-- nil = todavía no se escaneó: el primer frame escanea siempre
+	self.lastScan = nil
+	self.nearestDistance = nil
 
 	self.rayParams = RaycastParams.new()
 	self.rayParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -1108,10 +1694,34 @@ function Esp:ResetRenderer()
 		target:destroy()
 		self.targets[player] = nil
 	end
+	for tool, target in pairs(self.itemTargets) do
+		target:destroy()
+		self.itemTargets[tool] = nil
+	end
+	if self.overlayTarget then
+		self.overlayTarget:destroy()
+		self.overlayTarget = nil
+	end
 	if self.backend and self.backend.destroy then
 		self.backend:destroy()
 	end
 	self.backend = Render.new(self.config.esp.renderMode)
+end
+
+function Esp:getTarget(player)
+	local target = self.targets[player]
+	if not target then
+		target = self.backend:newTarget()
+		self.targets[player] = target
+	end
+	return target
+end
+
+function Esp:getOverlayTarget()
+	if not self.overlayTarget then
+		self.overlayTarget = self.backend:newTarget()
+	end
+	return self.overlayTarget
 end
 
 --[[
@@ -1140,7 +1750,7 @@ function Esp:isVisible(character, camera)
 	end
 
 	-- dirección normalizada: el raycast de Roblox la normaliza, pero
-	-- dejarlo explícito no depende de esa Implementación
+	-- dejarlo explícito no depende de esa implementación
 	local result = Workspace:Raycast(origin, direction.Unit, self.rayParams)
 	if result == nil then
 		return true
@@ -1148,25 +1758,112 @@ function Esp:isVisible(character, camera)
 	return result.Instance:IsDescendantOf(character)
 end
 
-function Esp:getTarget(player)
-	local target = self.targets[player]
-	if not target then
-		target = self.backend:newTarget()
-		self.targets[player] = target
+--------------------------------------------------------------------------
+-- dibujo
+--------------------------------------------------------------------------
+
+--[[
+	Huesos del personaje. Devuelve el índice de la última línea usada.
+]]
+function Esp:drawBones(target, character, camera, startIndex)
+	local cfg = self.config.esp
+	local links = Bones.links(character)
+	local index = startIndex
+
+	for _, link in ipairs(links) do
+		local ax, ay, _, aFront = Util.project(camera, link[1].Position)
+		local bx, by, _, bFront = Util.project(camera, link[2].Position)
+		if aFront and bFront then
+			index = index + 1
+			target:setLine(index, ax, ay, bx, by, cfg.boneColor, cfg.thickness)
+		end
 	end
-	return target
+
+	return index
 end
 
 --[[
-	Dibuja un objetivo. Primero se oculta todo lo del target y después se
-	activan solo los elementos que la configuración pide: así apagar un
-	elemento no deja restos del frame anterior.
+	Flecha en el borde de la pantalla cuando el objetivo no se ve.
 ]]
-function Esp:drawTarget(player, character, humanoid, rect, distance, camera, viewport)
+function Esp:drawOffscreen(player, character, camera, viewport, distance)
+	local cfg = self.config.esp
+	local target = self:getTarget(player)
+
+	local anchor = character:FindFirstChild("HumanoidRootPart") or Bones.head(character)
+	if not anchor then
+		return
+	end
+
+	local x, y, depth = Util.project(camera, anchor.Position)
+	local centerX = viewport.X * 0.5
+	local centerY = viewport.Y * 0.5
+
+	local dirX = x - centerX
+	local dirY = y - centerY
+	if depth <= 0 then
+		-- detrás de la cámara: la flecha apunta al revés
+		dirX = -dirX
+		dirY = -dirY
+	end
+
+	local length = math.sqrt(dirX * dirX + dirY * dirY)
+	if length < 0.001 then
+		return
+	end
+	dirX = dirX / length
+	dirY = dirY / length
+
+	-- intersección del rayo con el rectángulo útil (viewport menos margen)
+	local margin = 46
+	local limitX = math.abs(dirX) > 1e-6 and ((centerX - margin) / math.abs(dirX)) or math.huge
+	local limitY = math.abs(dirY) > 1e-6 and ((centerY - margin) / math.abs(dirY)) or math.huge
+	local reach = math.min(limitX, limitY)
+	local pointX = centerX + dirX * reach
+	local pointY = centerY + dirY * reach
+
+	-- triángulo: dos lados que salen del vértice y la base
+	local size = 9
+	local backX = pointX - dirX * size
+	local backY = pointY - dirY * size
+	local perpX = -dirY * size * 0.6
+	local perpY = dirX * size * 0.6
+
+	target:setLine(1, pointX, pointY, backX + perpX, backY + perpY, cfg.offscreenColor, cfg.thickness)
+	target:setLine(2, pointX, pointY, backX - perpX, backY - perpY, cfg.offscreenColor, cfg.thickness)
+	target:setLine(3, backX + perpX, backY + perpY, backX - perpX, backY - perpY, cfg.offscreenColor, cfg.thickness)
+
+	target:setText(
+		"offscreen",
+		Util.distanceText(distance),
+		Vector2.new(pointX, pointY + 14),
+		cfg.offscreenColor,
+		11,
+		true,
+		cfg.outlineText
+	)
+end
+
+--[[
+	Dibuja un jugador completo.
+]]
+function Esp:drawPlayer(player, character, humanoid, camera, viewport, distance)
 	local cfg = self.config.esp
 	local target = self:getTarget(player)
 
 	target:hideAll()
+
+	local minPosition, maxPosition = Util.characterBounds(character)
+	if not minPosition then
+		return
+	end
+
+	local rect, inFront = Util.projectBounds(camera, minPosition, maxPosition)
+	if not inFront or not Util.rectVisible(rect, viewport) then
+		if cfg.offscreen then
+			self:drawOffscreen(player, character, camera, viewport, distance)
+		end
+		return
+	end
 
 	local boxColor = cfg.boxColor
 	if cfg.visibleCheck then
@@ -1187,10 +1884,65 @@ function Esp:drawTarget(player, character, humanoid, rect, distance, camera, vie
 		}, Util.healthColor(fraction))
 	end
 
+	local lineIndex = 0
+	if cfg.bones then
+		lineIndex = self:drawBones(target, character, camera, lineIndex)
+	end
+
+	if cfg.headDot then
+		local head = Bones.head(character)
+		if head then
+			local headX, headY, _, headFront = Util.project(camera, head.Position)
+			if headFront then
+				target:setCircle("head", headX, headY, cfg.headDotSize, cfg.headDotColor, 1, true)
+			end
+		end
+	end
+
+	if cfg.showTracer then
+		local root = character:FindFirstChild("HumanoidRootPart")
+		local chest = root and root.Position + Vector3.new(0, 1.5, 0) or character:GetPivot().Position
+		local chestX, chestY, _, chestFront = Util.project(camera, chest)
+		if chestFront then
+			target:setTracer(
+				Vector2.new(viewport.X * 0.5, viewport.Y),
+				Vector2.new(chestX, chestY),
+				cfg.tracerColor,
+				cfg.thickness
+			)
+		end
+	end
+
+	if cfg.snapLine then
+		local root = character:FindFirstChild("HumanoidRootPart")
+		if root then
+			local footX, footY, _, footFront = Util.project(camera, root.Position)
+			if footFront then
+				lineIndex = lineIndex + 1
+				target:setLine(
+					lineIndex,
+					viewport.X * 0.5,
+					viewport.Y,
+					footX,
+					footY,
+					cfg.tracerColor,
+					cfg.thickness
+				)
+			end
+		end
+	end
+
 	if cfg.showName then
+		local label = Util.playerLabel(player)
+		if cfg.showTool then
+			local tool = Util.toolName(character)
+			if tool then
+				label = label .. "  [" .. tool .. "]"
+			end
+		end
 		target:setText(
 			"name",
-			Util.playerLabel(player),
+			label,
 			Vector2.new(rect.x + rect.w * 0.5, rect.y - 16),
 			cfg.nameColor,
 			13,
@@ -1200,9 +1952,16 @@ function Esp:drawTarget(player, character, humanoid, rect, distance, camera, vie
 	end
 
 	if cfg.showDistance then
+		local text = Util.distanceText(distance)
+		if cfg.showPing then
+			local ping = Util.ping(player)
+			if ping then
+				text = string.format("%s · %d ms", text, ping)
+			end
+		end
 		target:setText(
 			"distance",
-			Util.distanceText(distance),
+			text,
 			Vector2.new(rect.x + rect.w * 0.5, rect.y + rect.h + 8),
 			cfg.distanceColor,
 			12,
@@ -1210,17 +1969,113 @@ function Esp:drawTarget(player, character, humanoid, rect, distance, camera, vie
 			cfg.outlineText
 		)
 	end
+end
 
-	if cfg.showTracer then
-		local origin = Vector2.new(viewport.X * 0.5, viewport.Y)
-		target:setTracer(
-			origin,
-			Vector2.new(rect.x + rect.w * 0.5, rect.y + rect.h * 0.5),
-			cfg.tracerColor,
-			cfg.thickness
-		)
+--------------------------------------------------------------------------
+-- objetos sueltos en el mundo
+--------------------------------------------------------------------------
+
+--[[
+	Escanea el workspace buscando tools tirados. Se refresca cada
+	ITEM_SCAN_INTERVAL segundos: recorrer todos los descendientes cada
+	frame es caro.
+]]
+function Esp:scanItems()
+	local items = {}
+
+	for _, descendant in ipairs(Workspace:GetDescendants()) do
+		if descendant:IsA("Tool") and descendant.Parent == Workspace then
+			local handle = descendant:FindFirstChild("Handle") or descendant:FindFirstChild("handle")
+			if handle and handle:IsA("BasePart") then
+				table.insert(items, { tool = descendant, part = handle })
+			end
+		end
+	end
+
+	self.items = items
+	self.lastScan = os.clock()
+end
+
+function Esp:drawItems(camera, viewport)
+	local cfg = self.config.esp
+	local target = self:getOverlayTarget()
+	target:hideAll()
+
+	if not cfg.items then
+		for tool, itemTarget in pairs(self.itemTargets) do
+			itemTarget:destroy()
+			self.itemTargets[tool] = nil
+		end
+		return
+	end
+
+	if self.lastScan == nil or os.clock() - self.lastScan >= ITEM_SCAN_INTERVAL then
+		self:scanItems()
+	end
+
+	local origin = camera.CFrame.Position
+	local drawn = 0
+	local seen = {}
+
+	for _, entry in ipairs(self.items) do
+		if drawn >= ITEM_DRAW_LIMIT then
+			break
+		end
+
+		local distance = (entry.part.Position - origin).Magnitude
+		if cfg.itemsMaxDistance <= 0 or distance <= cfg.itemsMaxDistance then
+			local x, y, _, inFront = Util.project(camera, entry.part.Position)
+			if inFront and Util.rectVisible({ x = x - 6, y = y - 6, w = 12, h = 12 }, viewport) then
+				local itemTarget = self.itemTargets[entry.tool]
+				if not itemTarget then
+					itemTarget = self.backend:newTarget()
+					self.itemTargets[entry.tool] = itemTarget
+				end
+				itemTarget:hideAll()
+				itemTarget:setHealth({ x = x - 6, y = y - 6, w = 12, h = 12 }, cfg.itemColor)
+				itemTarget:setText(
+					"item",
+					string.format("%s · %d", entry.tool.Name, Util.round(distance)),
+					Vector2.new(x, y - 14),
+					cfg.itemColor,
+					11,
+					true,
+					cfg.outlineText
+				)
+				seen[entry.tool] = true
+				drawn = drawn + 1
+			end
+		end
+	end
+
+	for tool, itemTarget in pairs(self.itemTargets) do
+		if not seen[tool] then
+			itemTarget:destroy()
+			self.itemTargets[tool] = nil
+		end
 	end
 end
+
+--[[
+	Círculo de FOV: el radio en studs se traduce a píxeles con la
+	distancia del objetivo más cercano.
+]]
+function Esp:drawFovCircle(camera, viewport)
+	local cfg = self.config.esp
+	local target = self:getOverlayTarget()
+
+	if not cfg.fovCircle or cfg.maxFOV <= 0 or not self.nearestDistance then
+		target:setCircle("fov", 0, 0, 0, cfg.fovCircleColor, 1, false)
+		return
+	end
+
+	local radius = cfg.maxFOV * Util.focal(camera) / self.nearestDistance
+	target:setCircle("fov", viewport.X * 0.5, viewport.Y * 0.5, radius, cfg.fovCircleColor, 1, false)
+end
+
+--------------------------------------------------------------------------
+-- ciclo
+--------------------------------------------------------------------------
 
 --[[
 	Limpia los targets de jugadores que ya no están (salieron, murieron o
@@ -1234,8 +2089,6 @@ function Esp:hideStale(seen)
 	end
 end
 
-local NOTHING = {}
-
 function Esp:Update()
 	local cfg = self.config.esp
 	local camera = Workspace.CurrentCamera
@@ -1245,12 +2098,16 @@ function Esp:Update()
 
 	if not cfg.enabled then
 		self:hideStale(NOTHING)
+		self.chams:sync({})
+		self.nearestDistance = nil
 		return
 	end
 
 	local localPlayer = Players.LocalPlayer
 	local viewport = camera.ViewportSize
 	local seen = {}
+	local characters = {}
+	local nearest = nil
 
 	for _, player in ipairs(Players:GetPlayers()) do
 		if player ~= localPlayer then
@@ -1273,15 +2130,12 @@ function Esp:Update()
 						local withinFov = cfg.maxFOV <= 0 or distance <= cfg.maxFOV
 
 						if withinDistance and withinFov then
-							local minPosition, maxPosition = Util.characterBounds(character)
+							table.insert(characters, character)
+							self:drawPlayer(player, character, humanoid, camera, viewport, distance)
+							seen[player] = true
 
-							if minPosition then
-								local rect, inFront = Util.projectBounds(camera, minPosition, maxPosition)
-
-								if inFront and Util.rectVisible(rect, viewport) then
-									self:drawTarget(player, character, humanoid, rect, distance, camera, viewport)
-									seen[player] = true
-								end
+							if not nearest or distance < nearest then
+								nearest = distance
 							end
 						end
 					end
@@ -1290,7 +2144,11 @@ function Esp:Update()
 		end
 	end
 
+	self.nearestDistance = nearest
 	self:hideStale(seen)
+	self.chams:sync(characters)
+	self:drawItems(camera, viewport)
+	self:drawFovCircle(camera, viewport)
 end
 
 function Esp:Start()
@@ -1303,6 +2161,15 @@ function Esp:Stop()
 		target:destroy()
 		self.targets[player] = nil
 	end
+	for tool, target in pairs(self.itemTargets) do
+		target:destroy()
+		self.itemTargets[tool] = nil
+	end
+	if self.overlayTarget then
+		self.overlayTarget:destroy()
+		self.overlayTarget = nil
+	end
+	self.chams:Stop()
 	if self.backend and self.backend.destroy then
 		self.backend:destroy()
 	end
@@ -1333,12 +2200,14 @@ __esp_modules["Hitbox"] = function()
 			se hace en el cliente (raycast local contra los personajes).
 
 		scope = "All"
-			Las dos cosas a la vez.
+			Las dos cosas.
 
 	Cámara:
 		hitbox.cameraHitbox crea una parte invisible anclada a la cámara.
-		Es una instancia creada desde el cliente, así que tampoco replica
-		al servidor: solo sirve con hit detection del lado del cliente.
+		hitbox.lookHitbox crea una parte invisible en el punto de mira
+		(cámara + forward * distancia). Ambas son instancias creadas desde
+		el cliente, así que NO replican al servidor: solo sirven con hit
+	 detection del lado del cliente.
 
 	Las partes se guardan antes de tocarse, así que Stop() deja el
 	personaje exactamente como estaba.
@@ -1350,35 +2219,71 @@ local Workspace = game:GetService("Workspace")
 local Hitbox = {}
 Hitbox.__index = Hitbox
 
-local ROOT_PART = "HumanoidRootPart"
-
 --[[
-	Partes del cuerpo: funcionan en R6 y R15 (las que no existen en el
-	rig actual se ignoran).
+	Partes del cuerpo por grupo. El grupo define el multiplicador extra y
+	si la parte se usa en modo "Custom".
 ]]
-local BODY_PARTS = {
-	ROOT_PART,
-	"Head",
-	"Torso",
-	"UpperTorso",
-	"LowerTorso",
-	"Left Arm",
-	"Right Arm",
-	"Left Leg",
-	"Right Leg",
-	"LeftUpperArm",
-	"LeftLowerArm",
-	"LeftHand",
-	"LeftUpperLeg",
-	"LeftLowerLeg",
-	"LeftFoot",
-	"RightUpperArm",
-	"RightLowerArm",
-	"RightHand",
-	"RightUpperLeg",
-	"RightLowerLeg",
-	"RightFoot",
+local PARTS = {
+	{ name = "HumanoidRootPart", category = "root" },
+
+	{ name = "Head", category = "head" },
+
+	{ name = "Torso", category = "torso" },
+	{ name = "UpperTorso", category = "torso" },
+	{ name = "LowerTorso", category = "torso" },
+
+	{ name = "Left Arm", category = "limb" },
+	{ name = "Right Arm", category = "limb" },
+	{ name = "Left Leg", category = "limb" },
+	{ name = "Right Leg", category = "limb" },
+
+	{ name = "LeftUpperArm", category = "limb" },
+	{ name = "LeftLowerArm", category = "limb" },
+	{ name = "LeftHand", category = "limb" },
+	{ name = "RightUpperArm", category = "limb" },
+	{ name = "RightLowerArm", category = "limb" },
+	{ name = "RightHand", category = "limb" },
+
+	{ name = "LeftUpperLeg", category = "limb" },
+	{ name = "LeftLowerLeg", category = "limb" },
+	{ name = "LeftFoot", category = "limb" },
+	{ name = "RightUpperLeg", category = "limb" },
+	{ name = "RightLowerLeg", category = "limb" },
+	{ name = "RightFoot", category = "limb" },
 }
+
+local function boostFor(cfg, category)
+	if category == "head" then
+		return cfg.headBoost
+	end
+	if category == "torso" then
+		return cfg.torsoBoost
+	end
+	if category == "limb" then
+		return cfg.limbBoost
+	end
+	return 1
+end
+
+local function categoryEnabled(cfg, category)
+	if cfg.partMode == "Root" then
+		return category == "root"
+	end
+	if cfg.partMode == "Body" then
+		return true
+	end
+	-- Custom
+	if category == "root" then
+		return cfg.useRoot == true
+	end
+	if category == "head" then
+		return cfg.useHead == true
+	end
+	if category == "torso" then
+		return cfg.useTorso == true
+	end
+	return cfg.useLimb == true
+end
 
 function Hitbox.new(ctx)
 	local self = setmetatable({}, Hitbox)
@@ -1386,12 +2291,13 @@ function Hitbox.new(ctx)
 	self.ctx = ctx
 	self.config = ctx.config
 
-	-- part -> estado original
-	self.saved = setmetatable({}, { __mode = "k" })
-	-- character -> { parts = {...}, scale = ... }
+	-- part -> { saved = {...}, target = escala, current = escala aplicada }
+	self.state = setmetatable({}, { __mode = "k" })
+	-- character -> { parts = { { part, category }, ... } }
 	self.records = setmetatable({}, { __mode = "k" })
 
 	self.cameraPart = nil
+	self.lookPart = nil
 	self.enabled = false
 	self.playerLeaving = nil
 
@@ -1402,28 +2308,34 @@ end
 -- estado original
 --------------------------------------------------------------------------
 
-function Hitbox:savePart(part)
-	local saved = self.saved[part]
-	if not saved then
-		saved = {
-			size = part.Size,
-			transparency = part.Transparency,
-			canCollide = part.CanCollide,
-			canTouch = part.CanTouch,
-			canQuery = part.CanQuery,
-			massless = part.Massless,
+function Hitbox:stateFor(part)
+	local state = self.state[part]
+	if not state then
+		state = {
+			saved = {
+				size = part.Size,
+				transparency = part.Transparency,
+				canCollide = part.CanCollide,
+				canTouch = part.CanTouch,
+				canQuery = part.CanQuery,
+				massless = part.Massless,
+			},
+			target = 1,
+			current = nil,
+			props = nil,
 		}
-		self.saved[part] = saved
+		self.state[part] = state
 	end
-	return saved
+	return state
 end
 
 function Hitbox:restorePart(part)
-	local saved = self.saved[part]
-	if not saved then
+	local state = self.state[part]
+	if not state then
 		return
 	end
 	if part.Parent then
+		local saved = state.saved
 		part.Size = saved.size
 		part.Transparency = saved.transparency
 		part.CanCollide = saved.canCollide
@@ -1431,7 +2343,7 @@ function Hitbox:restorePart(part)
 		part.CanQuery = saved.canQuery
 		part.Massless = saved.massless
 	end
-	self.saved[part] = nil
+	self.state[part] = nil
 end
 
 --------------------------------------------------------------------------
@@ -1439,7 +2351,7 @@ end
 --------------------------------------------------------------------------
 
 --[[
-	Escala una parte y deja el personaje en un estado coherente:
+	Propiedades de la parte, además del tamaño:
 
 		- CanQuery queda true para que el raycast siga impactando
 		- Massless evita que el peso de una hitbox gigante empuje al
@@ -1448,23 +2360,31 @@ end
 		  personaje LOCAL poner CanCollide=false en torso y piernas te
 		  hace caer al vacío
 ]]
-function Hitbox:expandPart(part, isLocal)
+function Hitbox:applyProps(part, state, isLocal)
 	local cfg = self.config.hitbox
-	local saved = self:savePart(part)
+	local saved = state.saved
 
-	if math.abs(cfg.scale - 1) < 0.0001 then
+	local isRoot = part.Name == "HumanoidRootPart"
+
+	-- invisible y hideBody son independientes:
+	--	invisible -> oculta la raíz (ya es invisible de fábrica)
+	--	hideBody -> oculta torso, cabeza y extremidades
+	local hide = isRoot and cfg.invisible or (not isRoot and cfg.hideBody)
+
+	local signature = table.concat({
+		tostring(hide),
+		tostring(cfg.keepCollision),
+		tostring(isLocal),
+	}, "|")
+
+	if state.props == signature then
 		return
 	end
+	state.props = signature
 
-	part.Size = saved.size * cfg.scale
 	part.Massless = true
 	part.CanQuery = true
-
-	local isRoot = part.Name == ROOT_PART
-	local hide = isRoot and cfg.invisible or (cfg.hideBody and cfg.invisible)
-	if hide then
-		part.Transparency = 1
-	end
+	part.Transparency = hide and 1 or saved.transparency
 
 	if cfg.keepCollision then
 		part.CanCollide = saved.canCollide
@@ -1481,13 +2401,38 @@ function Hitbox:expandPart(part, isLocal)
 	part.CanTouch = false
 end
 
+--[[
+	Escala una parte. Con smooth = 0 el cambio es instantáneo; con smooth
+	alto la hitbox crece (o se achica) de a poco.
+]]
+function Hitbox:applyScale(part, state)
+	local cfg = self.config.hitbox
+
+	local current = state.current
+	if current == nil then
+		current = state.target
+	end
+
+	local nextScale
+	if cfg.smooth <= 0 then
+		nextScale = state.target
+	else
+		nextScale = current + (state.target - current) * (1 - cfg.smooth)
+	end
+
+	if state.current == nil or math.abs(nextScale - current) > 0.0005 then
+		state.current = nextScale
+		part.Size = state.saved.size * nextScale
+	end
+end
+
 function Hitbox:restoreCharacter(character)
 	local record = self.records[character]
 	if not record then
 		return
 	end
-	for _, part in ipairs(record.parts) do
-		self:restorePart(part)
+	for _, entry in ipairs(record.parts) do
+		self:restorePart(entry.part)
 	end
 	self.records[character] = nil
 end
@@ -1498,52 +2443,53 @@ function Hitbox:restoreAll()
 	end
 	-- las partes que no estaban en ningún record (por ejemplo, si el
 	-- personaje murió en medio) se restauran igual
-	for part in pairs(self.saved) do
+	for part in pairs(self.state) do
 		self:restorePart(part)
 	end
 end
 
 --[[
 	Aplica (o re-aplica) la expansión sobre un personaje.
-	Se re-aplica solo si cambió la configuración o el personaje es nuevo.
 ]]
 function Hitbox:applyCharacter(character, isLocal)
 	local cfg = self.config.hitbox
 	local record = self.records[character]
 
-	if record then
-		local same = record.scale == cfg.scale
-			and record.invisible == cfg.invisible
-			and record.hideBody == cfg.hideBody
-			and record.keepCollision == cfg.keepCollision
-			and record.partMode == cfg.partMode
-			and record.scope == cfg.scope
-		if same then
-			return
-		end
-		self:restoreCharacter(character)
-	end
-
-	local names = cfg.partMode == "Body" and BODY_PARTS or { ROOT_PART }
 	local parts = {}
-
-	for _, name in ipairs(names) do
-		local part = character:FindFirstChild(name)
-		if part and part:IsA("BasePart") then
-			self:expandPart(part, isLocal)
-			table.insert(parts, part)
+	for _, definition in ipairs(PARTS) do
+		if categoryEnabled(cfg, definition.category) then
+			local part = character:FindFirstChild(definition.name)
+			if part and part:IsA("BasePart") then
+				table.insert(parts, { part = part, category = definition.category })
+			end
 		end
 	end
 
-	self.records[character] = {
-		parts = parts,
-		scale = cfg.scale,
-		invisible = cfg.invisible,
-		hideBody = cfg.hideBody,
-		keepCollision = cfg.keepCollision,
-		partMode = cfg.partMode,
-		scope = cfg.scope,
-	}
+	-- si la lista de partes cambió (modo o grupos), se restaura lo anterior
+	if record then
+		local changed = #record.parts ~= #parts
+		if not changed then
+			for index, entry in ipairs(parts) do
+				if record.parts[index].part ~= entry.part then
+					changed = true
+					break
+				end
+			end
+		end
+		if changed then
+			self:restoreCharacter(character)
+			record = nil
+		end
+	end
+
+	for _, entry in ipairs(parts) do
+		local state = self:stateFor(entry.part)
+		state.target = cfg.scale * boostFor(cfg, entry.category)
+		self:applyProps(entry.part, state, isLocal)
+		self:applyScale(entry.part, state)
+	end
+
+	self.records[character] = { parts = parts }
 end
 
 --[[
@@ -1561,21 +2507,31 @@ function Hitbox:inScope(player, localPlayer)
 end
 
 function Hitbox:applyAll()
-	local cfg = self.config.hitbox
 	local localPlayer = Players.LocalPlayer
+	local active = {}
 
 	for _, player in ipairs(Players:GetPlayers()) do
 		if self:inScope(player, localPlayer) then
 			local character = player.Character
 			if character then
+				active[character] = true
 				self:applyCharacter(character, player == localPlayer)
 			end
+		end
+	end
+
+	-- los personajes que quedaron fuera del scope (o que ya no tienen
+	-- personaje) recuperan su tamaño original: si no, cambian de scope
+	-- y se quedan con la hitbox expandida para siempre
+	for character in pairs(self.records) do
+		if not active[character] then
+			self:restoreCharacter(character)
 		end
 	end
 end
 
 --------------------------------------------------------------------------
--- hitbox de cámara
+-- hitboxes auxiliares
 --------------------------------------------------------------------------
 
 function Hitbox:destroyCameraHitbox()
@@ -1585,37 +2541,65 @@ function Hitbox:destroyCameraHitbox()
 	end
 end
 
-function Hitbox:updateCameraHitbox()
+function Hitbox:destroyLookHitbox()
+	if self.lookPart then
+		self.lookPart:Destroy()
+		self.lookPart = nil
+	end
+end
+
+local function newInvisiblePart(name, size)
+	local part = Instance.new("Part")
+	part.Name = name
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = true
+	part.CastShadow = false
+	part.Transparency = 1
+	part.Massless = true
+	part.Size = size
+	part.Parent = Workspace
+	return part
+end
+
+function Hitbox:updateAuxParts()
 	local cfg = self.config.hitbox
-
-	if not cfg.enabled or not cfg.cameraHitbox then
-		self:destroyCameraHitbox()
-		return
-	end
-
 	local camera = Workspace.CurrentCamera
-	if not camera then
-		return
+
+	-- hitbox anclada a la cámara
+	if cfg.enabled and cfg.cameraHitbox then
+		if not self.cameraPart then
+			self.cameraPart = newInvisiblePart(
+				"VVV_CameraHitbox",
+				Vector3.new(cfg.cameraHitboxSize, cfg.cameraHitboxSize, cfg.cameraHitboxSize)
+			)
+		end
+		local size = cfg.cameraHitboxSize
+		self.cameraPart.Size = Vector3.new(size, size, size)
+		if camera then
+			self.cameraPart.CFrame = camera.CFrame * CFrame.new(0, 0, -cfg.cameraHitboxOffset)
+		end
+	else
+		self:destroyCameraHitbox()
 	end
 
-	if not self.cameraPart then
-		local part = Instance.new("Part")
-		part.Name = "VVV_CameraHitbox"
-		part.Anchored = true
-		part.CanCollide = false
-		part.CanTouch = false
-		part.CanQuery = true
-		part.CastShadow = false
-		part.Transparency = 1
-		part.Massless = true
-		part.Size = Vector3.new(cfg.cameraHitboxSize, cfg.cameraHitboxSize, cfg.cameraHitboxSize)
-		part.Parent = Workspace
-		self.cameraPart = part
+	-- hitbox en el punto de mira
+	if cfg.enabled and cfg.lookHitbox then
+		if not self.lookPart then
+			self.lookPart = newInvisiblePart(
+				"VVV_LookHitbox",
+				Vector3.new(cfg.lookHitboxSize, cfg.lookHitboxSize, cfg.lookHitboxSize)
+			)
+		end
+		local size = cfg.lookHitboxSize
+		self.lookPart.Size = Vector3.new(size, size, size)
+		if camera then
+			self.lookPart.CFrame = camera.CFrame * CFrame.new(0, 0, -cfg.lookHitboxDistance)
+		end
+	else
+		self:destroyLookHitbox()
 	end
-
-	local size = cfg.cameraHitboxSize
-	self.cameraPart.Size = Vector3.new(size, size, size)
-	self.cameraPart.CFrame = camera.CFrame * CFrame.new(0, 0, -cfg.cameraHitboxOffset)
 end
 
 --------------------------------------------------------------------------
@@ -1633,8 +2617,8 @@ function Hitbox:onPlayerLeaving(player)
 	end
 	local record = self.records[character]
 	if record then
-		for _, part in ipairs(record.parts) do
-			self:restorePart(part)
+		for _, entry in ipairs(record.parts) do
+			self:restorePart(entry.part)
 		end
 		self.records[character] = nil
 	end
@@ -1657,6 +2641,7 @@ function Hitbox:Stop()
 	end
 	self:restoreAll()
 	self:destroyCameraHitbox()
+	self:destroyLookHitbox()
 end
 
 function Hitbox:Update()
@@ -1667,11 +2652,15 @@ function Hitbox:Update()
 			self:restoreAll()
 		end
 		self:destroyCameraHitbox()
+		self:destroyLookHitbox()
 		return
 	end
 
+	-- applyCharacter aplica el tamaño una vez por parte y por frame:
+	-- el suavizado avanza un paso por frame, no dos
 	self:applyAll()
-	self:updateCameraHitbox()
+
+	self:updateAuxParts()
 end
 
 return Hitbox
@@ -1777,778 +2766,279 @@ return Input
 end
 
 -- =====================================================
--- Panel
+-- Store
 -- =====================================================
-__esp_modules["Panel"] = function()
+__esp_modules["Store"] = function()
 --[[
-	ESP.Panel — panel de control propio (fallback sin NOVA).
+	ESP.Store — persistencia de la configuración.
 
-	Si el executor ya tiene NOVA UI cargado, el panel lo arma examples/
-	esp_nova_demo.lua con los componentes del framework. Este módulo es
-	el plan B: una ventana autocontenida, sin assets externos, con el mismo
-	set de controles (toggle, slider, dropdown, color, keybind, botón).
+	Mismo formato que el Core/Config de NOVA: texto plano por líneas, no
+	JSON (HttpService no está disponible en todos los clientes y el motor
+	corre dentro del executor).
 
-	Estética: fondo oscuro, esquinas redondeadas, bordes de 1px, todo con
-	instancias de Roblox.
+		key=tipo:valor
+			"esp.maxDistance=n:400"
+			"esp.enabled=b:true"
+			"esp.boxColor=c:FFFFFF"
+			"esp.boxStyle=s:Full"
+			"keys.esp=e:F"
+
+	writefile/readfile son APIs de ejecutor: si no están, el motor funciona
+	igual y solo no persiste.
 ]]
 
-local Players = game:GetService("Players")
-local UserInputService = game:GetService("UserInputService")
-
 local Config = __esp_require("Config")
-local Util = __esp_require("Util")
 
-local Panel = {}
-Panel.__index = Panel
+local Store = {}
 
-local THEME = {
-	background = Color3.fromRGB(11, 14, 20),
-	surface = Color3.fromRGB(18, 23, 34),
-	surfaceActive = Color3.fromRGB(26, 34, 50),
-	stroke = Color3.fromRGB(38, 46, 64),
-	text = Color3.fromRGB(232, 238, 248),
-	textDim = Color3.fromRGB(150, 162, 184),
-	accent = Color3.fromRGB(76, 141, 255),
-	success = Color3.fromRGB(90, 220, 120),
-}
+Store.FILE_NAME = "vvv_esp.cfg"
 
-local PALETTE = {
-	Color3.fromRGB(255, 255, 255),
-	Color3.fromRGB(90, 255, 130),
-	Color3.fromRGB(255, 90, 90),
-	Color3.fromRGB(255, 200, 60),
-	Color3.fromRGB(76, 141, 255),
-	Color3.fromRGB(190, 90, 255),
-	Color3.fromRGB(255, 140, 60),
-	Color3.fromRGB(120, 120, 120),
-}
-
-local function make(className, properties, parent)
-	local instance = Instance.new(className)
-	for key, value in pairs(properties or {}) do
-		instance[key] = value
-	end
-	if parent then
-		instance.Parent = parent
-	end
-	return instance
+local function hasFileApi()
+	return type(writefile) == "function" and type(readfile) == "function"
 end
 
-local function round(instance, radius)
-	make("UICorner", { CornerRadius = UDim.new(0, radius) }, instance)
-end
+--[[
+	Detecta el tipo de un valor.
 
-local function stroke(instance, color, thickness)
-	return make("UIStroke", {
-		Color = color,
-		Thickness = thickness or 1,
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-	}, instance)
-end
+	typeof() no existe fuera de Roblox, así que el chequeo se hace por
+	forma: los Color3 tienen R/G/B y los EnumItem tienen Name. En Roblox
+	estos tipos son "userdata" para type(), por eso el orden importa:
+	primero se pregunta por number/boolean/string, y recién después se
+	mira si la cosa es un Color3 o un EnumItem.
+]]
+local function encodeValue(value)
+	local kind = type(value)
 
-function Panel.new(ctx)
-	local self = setmetatable({}, Panel)
-
-	self.ctx = ctx
-	self.config = ctx.config
-	self.controls = {}
-	self.pages = {}
-	self.tabs = {}
-	self.current = nil
-	self.built = false
-
-	return self
-end
-
---------------------------------------------------------------------------
--- helpers de layout
---------------------------------------------------------------------------
-
-function Panel:createRow(page, spec)
-	local row = make("Frame", {
-		Name = "Row",
-		Size = UDim2.new(1, -8, 0, 30),
-		BackgroundTransparency = 1,
-	}, page)
-
-	local label = make("TextLabel", {
-		BackgroundTransparency = 1,
-		Font = Enum.Font.Gotham,
-		Size = UDim2.new(0.55, -4, 1, 0),
-		Position = UDim2.fromOffset(4, 0),
-		Text = spec.label or "",
-		TextColor3 = THEME.textDim,
-		TextSize = 12,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-	}, row)
-
-	local control = nil
-
-	if spec.kind == "toggle" then
-		control = make("TextButton", {
-			Size = UDim2.fromOffset(52, 22),
-			Position = UDim2.new(1, -56, 0.5, -11),
-			BackgroundColor3 = THEME.surfaceActive,
-			BorderSizePixel = 0,
-			Text = "OFF",
-			TextColor3 = THEME.textDim,
-			TextSize = 11,
-			Font = Enum.Font.GothamBold,
-			AutoButtonColor = false,
-		}, row)
-		round(control, 6)
-		stroke(control, THEME.stroke, 1)
-
-		local function refresh()
-			local value = self.ctx.get(spec.path)
-			if value then
-				control.BackgroundColor3 = THEME.success
-				control.TextColor3 = Color3.fromRGB(8, 20, 12)
-				control.Text = "ON"
-			else
-				control.BackgroundColor3 = THEME.surfaceActive
-				control.TextColor3 = THEME.textDim
-				control.Text = "OFF"
-			end
-		end
-
-		control.Activated:Connect(function()
-			local value = self.ctx.get(spec.path)
-			self.ctx.set(spec.path, not value)
-			refresh()
-		end)
-
-		self.controls[#self.controls + 1] = refresh
-		refresh()
-	elseif spec.kind == "slider" then
-		local minValue = spec.min or 0
-		local maxValue = spec.max or 100
-		local step = spec.step or 1
-
-		local track = make("Frame", {
-			Size = UDim2.new(0.45, -6, 0, 14),
-			Position = UDim2.new(0.55, 0, 0.5, -7),
-			BackgroundColor3 = THEME.surfaceActive,
-			BorderSizePixel = 0,
-		}, row)
-		round(track, 4)
-
-		local fill = make("Frame", {
-			Size = UDim2.fromScale(0, 1),
-			BackgroundColor3 = THEME.accent,
-			BorderSizePixel = 0,
-		}, track)
-		round(fill, 4)
-
-		local valueLabel = make("TextLabel", {
-			BackgroundTransparency = 1,
-			Size = UDim2.fromOffset(64, 20),
-			Position = UDim2.new(1, -68, 0.5, -10),
-			Text = "0",
-			TextColor3 = THEME.text,
-			TextSize = 11,
-			Font = Enum.Font.GothamBold,
-			TextXAlignment = Enum.TextXAlignment.Right,
-		}, row)
-
-		local function refresh()
-			local value = tonumber(self.ctx.get(spec.path)) or minValue
-			local fraction = (value - minValue) / (maxValue - minValue)
-			fraction = Util.clamp(fraction, 0, 1)
-			fill.Size = UDim2.fromScale(fraction, 1)
-			local suffix = spec.suffix or ""
-			valueLabel.Text = tostring(value) .. suffix
-		end
-
-		local function applyFromPointer()
-			local mouse = UserInputService:GetMouseLocation()
-			local width = math.max(1, track.AbsoluteSize.X)
-			local relative = mouse.X - track.AbsolutePosition.X
-			local fraction = Util.clamp(relative / width, 0, 1)
-			local raw = minValue + (maxValue - minValue) * fraction
-			local snapped = math.floor(raw / step + 0.5) * step
-			snapped = Util.clamp(snapped, minValue, maxValue)
-			if math.abs(snapped - (tonumber(self.ctx.get(spec.path)) or 0)) > 0.0001 then
-				self.ctx.set(spec.path, snapped)
-			end
-			refresh()
-		end
-
-		local dragging = false
-		track.InputBegan:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1
-				or input.UserInputType == Enum.UserInputType.Touch then
-				dragging = true
-				applyFromPointer()
-			end
-		end)
-		UserInputService.InputChanged:Connect(function(input)
-			if dragging then
-				if input.UserInputType == Enum.UserInputType.MouseMovement
-					or input.UserInputType == Enum.UserInputType.Touch then
-					applyFromPointer()
-				end
-			end
-		end)
-		UserInputService.InputEnded:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1
-				or input.UserInputType == Enum.UserInputType.Touch then
-				dragging = false
-			end
-		end)
-
-		self.controls[#self.controls + 1] = refresh
-		refresh()
-	elseif spec.kind == "dropdown" then
-		control = make("TextButton", {
-			Size = UDim2.new(0.45, -6, 0, 22),
-			Position = UDim2.new(0.55, 0, 0.5, -11),
-			BackgroundColor3 = THEME.surfaceActive,
-			BorderSizePixel = 0,
-			Text = "",
-			TextColor3 = THEME.text,
-			TextSize = 11,
-			Font = Enum.Font.Gotham,
-			AutoButtonColor = false,
-		}, row)
-		round(control, 6)
-		stroke(control, THEME.stroke, 1)
-
-		local function refresh()
-			local value = self.ctx.get(spec.path)
-			control.Text = tostring(value)
-		end
-
-		control.Activated:Connect(function()
-			local options = spec.options or {}
-			if #options == 0 then
-				return
-			end
-			local current = self.ctx.get(spec.path)
-			local index = 1
-			for i, option in ipairs(options) do
-				if option == current then
-					index = i
-					break
-				end
-			end
-			local nextValue = options[(index % #options) + 1]
-			self.ctx.set(spec.path, nextValue)
-			refresh()
-		end)
-
-		self.controls[#self.controls + 1] = refresh
-		refresh()
-	elseif spec.kind == "color" then
-		local holder = make("Frame", {
-			Size = UDim2.new(0.45, -6, 0, 18),
-			Position = UDim2.new(0.55, 0, 0.5, -9),
-			BackgroundTransparency = 1,
-		}, row)
-
-		local swatches = {}
-		for index, color in ipairs(PALETTE) do
-			local swatch = make("TextButton", {
-				Size = UDim2.fromOffset(14, 14),
-				Position = UDim2.fromOffset((index - 1) * 17, 2),
-				BackgroundColor3 = color,
-				BorderSizePixel = 0,
-				Text = "",
-				AutoButtonColor = false,
-			}, holder)
-			round(swatch, 3)
-			local outline = stroke(swatch, THEME.text, 1)
-			outline.Transparency = 1
-			table.insert(swatches, { button = swatch, outline = outline, color = color })
-		end
-
-		local function refresh()
-			local value = self.ctx.get(spec.path)
-			for _, entry in ipairs(swatches) do
-				if value and entry.color.R == value.R and entry.color.G == value.G and entry.color.B == value.B then
-					entry.outline.Transparency = 0
-				else
-					entry.outline.Transparency = 1
-				end
-			end
-		end
-
-		for _, entry in ipairs(swatches) do
-			entry.button.Activated:Connect(function()
-				self.ctx.set(spec.path, entry.color)
-				refresh()
-			end)
-		end
-
-		self.controls[#self.controls + 1] = refresh
-		refresh()
-	elseif spec.kind == "keybind" then
-		control = make("TextButton", {
-			Size = UDim2.new(0.45, -6, 0, 22),
-			Position = UDim2.new(0.55, 0, 0.5, -11),
-			BackgroundColor3 = THEME.surfaceActive,
-			BorderSizePixel = 0,
-			Text = "",
-			TextColor3 = THEME.text,
-			TextSize = 11,
-			Font = Enum.Font.Gotham,
-			AutoButtonColor = false,
-		}, row)
-		round(control, 6)
-		stroke(control, THEME.stroke, 1)
-
-		local function refresh()
-			control.Text = Util.keyName(self.ctx.get(spec.path))
-		end
-
-		control.Activated:Connect(function()
-			control.Text = "..."
-			if self.ctx.input then
-				self.ctx.input:Capture(function(keyCode)
-					self.ctx.set(spec.path, keyCode)
-					refresh()
-				end)
-			end
-		end)
-
-		self.controls[#self.controls + 1] = refresh
-		refresh()
-	elseif spec.kind == "button" then
-		control = make("TextButton", {
-			Size = UDim2.new(0.45, -6, 0, 22),
-			Position = UDim2.new(0.55, 0, 0.5, -11),
-			BackgroundColor3 = THEME.surfaceActive,
-			BorderSizePixel = 0,
-			Text = spec.label or "Acción",
-			TextColor3 = THEME.text,
-			TextSize = 11,
-			Font = Enum.Font.Gotham,
-			AutoButtonColor = false,
-		}, row)
-		round(control, 6)
-		stroke(control, THEME.stroke, 1)
-
-		control.Activated:Connect(function()
-			if spec.action then
-				spec.action()
-			end
-		end)
-	elseif spec.kind == "label" then
-		label.Text = spec.text or ""
-		label.Size = UDim2.new(1, -8, 1, 0)
-		label.TextColor3 = THEME.textDim
-		label.TextWrapped = true
-		label.TextSize = 11
+	if kind == "number" then
+		return "n", tostring(value)
+	end
+	if kind == "boolean" then
+		return "b", tostring(value)
+	end
+	if kind == "string" then
+		-- sin saltos de línea dentro de un valor
+		return "s", (value:gsub("\n", "\\n"))
 	end
 
-	return row
-end
-
---------------------------------------------------------------------------
--- especificación de la interfaz
---------------------------------------------------------------------------
-
-function Panel:buildSpec()
-	local engine = self.ctx.engine
-
-	return {
-		{
-			name = "ESP",
-			rows = {
-				{ kind = "toggle", path = "esp.enabled", label = "ESP" },
-				{ kind = "toggle", path = "esp.showName", label = "Nombre" },
-				{ kind = "toggle", path = "esp.showDistance", label = "Distancia" },
-				{ kind = "toggle", path = "esp.showHealth", label = "Vida" },
-				{ kind = "toggle", path = "esp.showTracer", label = "Tracer" },
-				{ kind = "toggle", path = "esp.teamCheck", label = "Solo enemigos" },
-				{ kind = "toggle", path = "esp.visibleCheck", label = "Check visible" },
-				{ kind = "dropdown", path = "esp.boxStyle", label = "Estilo de caja", options = Config.VALID.boxStyle },
-				{ kind = "dropdown", path = "esp.renderMode", label = "Render", options = Config.VALID.renderMode },
-				{
-					kind = "slider",
-					path = "esp.maxDistance",
-					label = "Distancia máx",
-					min = 0,
-					max = 5000,
-					step = 25,
-					suffix = " studs",
-				},
-				{
-					kind = "slider",
-					path = "esp.maxFOV",
-					label = "FOV máx",
-					min = 0,
-					max = 2000,
-					step = 5,
-					suffix = " studs",
-				},
-				{
-					kind = "slider",
-					path = "esp.thickness",
-					label = "Grosor",
-					min = 1,
-					max = 6,
-					step = 1,
-				},
-				{
-					kind = "slider",
-					path = "esp.cornerSize",
-					label = "Esquinas",
-					min = 2,
-					max = 80,
-					step = 2,
-					suffix = " px",
-				},
-				{ kind = "color", path = "esp.boxColor", label = "Color de caja" },
-				{ kind = "color", path = "esp.tracerColor", label = "Color de tracer" },
-			},
-		},
-		{
-			name = "Hitbox",
-			rows = {
-				{ kind = "toggle", path = "hitbox.enabled", label = "Hitbox expander" },
-				{ kind = "dropdown", path = "hitbox.scope", label = "Objetivo", options = Config.VALID.scope },
-				{ kind = "dropdown", path = "hitbox.partMode", label = "Partes", options = Config.VALID.partMode },
-				{
-					kind = "slider",
-					path = "hitbox.scale",
-					label = "Escala",
-					min = 0.25,
-					max = 20,
-					step = 0.25,
-					suffix = "x",
-				},
-				{ kind = "toggle", path = "hitbox.invisible", label = "Ocultar hitbox" },
-				{ kind = "toggle", path = "hitbox.hideBody", label = "Ocultar cuerpo" },
-				{ kind = "toggle", path = "hitbox.keepCollision", label = "Mantener colisión" },
-				{ kind = "toggle", path = "hitbox.cameraHitbox", label = "Hitbox de cámara" },
-				{
-					kind = "slider",
-					path = "hitbox.cameraHitboxSize",
-					label = "Tamaño cámara",
-					min = 1,
-					max = 100,
-					step = 1,
-					suffix = " studs",
-				},
-				{
-					kind = "slider",
-					path = "hitbox.cameraHitboxOffset",
-					label = "Offset cámara",
-					min = -50,
-					max = 50,
-					step = 1,
-					suffix = " studs",
-				},
-				{
-					kind = "button",
-					label = "Restaurar ahora",
-					action = function()
-						if engine and engine.RestoreHitbox then
-							engine.RestoreHitbox()
-						end
-					end,
-				},
-			},
-		},
-		{
-			name = "Teclas",
-			rows = {
-				{ kind = "keybind", path = "keys.esp", label = "Toggle ESP" },
-				{ kind = "keybind", path = "keys.hitbox", label = "Toggle hitbox" },
-				{ kind = "keybind", path = "keys.panel", label = "Mostrar panel" },
-				{
-					kind = "button",
-					label = "Defaults",
-					action = function()
-						if engine and engine.ResetConfig then
-							engine.ResetConfig()
-						end
-					end,
-				},
-			},
-		},
-	}
-end
-
---------------------------------------------------------------------------
--- construcción
---------------------------------------------------------------------------
-
-function Panel:Build()
-	if self.built then
-		return self
-	end
-
-	local player = Players.LocalPlayer
-	local playerGui = player and player:FindFirstChildOfClass("PlayerGui")
-	if not playerGui then
-		playerGui = player and player:WaitForChild("PlayerGui")
-	end
-
-	local gui = make("ScreenGui", {
-		Name = "VVV_ESP_Panel",
-		ResetOnSpawn = false,
-		IgnoreGuiInset = true,
-		DisplayOrder = 220,
-		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-	}, playerGui)
-	self.gui = gui
-
-	local root = make("Frame", {
-		Name = "Root",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(380, 470),
-		BackgroundColor3 = THEME.background,
-		BorderSizePixel = 0,
-		Active = true,
-	}, gui)
-	round(root, 10)
-	stroke(root, THEME.stroke, 1)
-	self.root = root
-
-	local titleBar = make("Frame", {
-		Name = "TitleBar",
-		Size = UDim2.new(1, 0, 0, 36),
-		BackgroundColor3 = THEME.surface,
-		BorderSizePixel = 0,
-		Active = true,
-	}, root)
-	round(titleBar, 10)
-	make("Frame", {
-		Size = UDim2.new(1, 0, 0, 12),
-		Position = UDim2.fromOffset(0, 24),
-		BackgroundColor3 = THEME.surface,
-		BorderSizePixel = 0,
-	}, titleBar)
-
-	make("TextLabel", {
-		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamBold,
-		Size = UDim2.new(1, -80, 1, 0),
-		Position = UDim2.fromOffset(14, 0),
-		Text = "ESP · HITBOX",
-		TextColor3 = THEME.text,
-		TextSize = 13,
-		TextXAlignment = Enum.TextXAlignment.Left,
-	}, titleBar)
-
-	local function titleButton(text, offset, callback)
-		local button = make("TextButton", {
-			Size = UDim2.fromOffset(24, 24),
-			Position = UDim2.new(1, offset, 0, 6),
-			BackgroundTransparency = 1,
-			BorderSizePixel = 0,
-			Text = text,
-			TextColor3 = THEME.textDim,
-			TextSize = 14,
-			Font = Enum.Font.GothamBold,
-			AutoButtonColor = false,
-		}, titleBar)
-		button.Activated:Connect(callback)
-		return button
-	end
-
-	titleButton("–", -30, function()
-		self:Minimize()
-	end)
-	titleButton("×", -54, function()
-		self:Close()
-	end)
-
-	local tabStrip = make("Frame", {
-		Name = "Tabs",
-		Size = UDim2.new(1, 0, 0, 30),
-		Position = UDim2.fromOffset(0, 36),
-		BackgroundTransparency = 1,
-	}, root)
-	make("UIListLayout", {
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		Padding = UDim.new(0, 4),
-		FillDirection = Enum.FillDirection.Horizontal,
-	}, tabStrip)
-	make("UIPadding", {
-		PaddingLeft = UDim.new(0, 10),
-		PaddingRight = UDim.new(0, 10),
-		PaddingTop = UDim.new(0, 4),
-	}, tabStrip)
-
-	local content = make("ScrollingFrame", {
-		Name = "Content",
-		Size = UDim2.new(1, 0, 1, -66),
-		Position = UDim2.fromOffset(0, 66),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		CanvasSize = UDim2.fromOffset(0, 0),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollBarThickness = 3,
-		ScrollBarImageColor3 = THEME.stroke,
-	}, root)
-	make("UIListLayout", {
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		Padding = UDim.new(0, 6),
-	}, content)
-	make("UIPadding", {
-		PaddingTop = UDim.new(0, 8),
-		PaddingBottom = UDim.new(0, 8),
-		PaddingLeft = UDim.new(0, 14),
-		PaddingRight = UDim.new(0, 14),
-	}, content)
-	self.content = content
-
-	local footer = make("TextLabel", {
-		BackgroundTransparency = 1,
-		Size = UDim2.new(1, -20, 0, 18),
-		Position = UDim2.new(0, 10, 1, -24),
-		Text = "",
-		TextColor3 = THEME.textDim,
-		TextSize = 10,
-		Font = Enum.Font.Gotham,
-		TextXAlignment = Enum.TextXAlignment.Center,
-	}, root)
-	self.footer = footer
-
-	local spec = self:buildSpec()
-	for index, tabSpec in ipairs(spec) do
-		local page = make("Frame", {
-			Name = "Page_" .. tabSpec.name,
-			Size = UDim2.fromScale(1, 1),
-			BackgroundTransparency = 1,
-			Visible = false,
-		}, content)
-		table.insert(self.pages, page)
-
-		local button = make("TextButton", {
-			Size = UDim2.fromOffset(90, 22),
-			BackgroundColor3 = THEME.surface,
-			BorderSizePixel = 0,
-			Text = tabSpec.name,
-			TextColor3 = THEME.textDim,
-			TextSize = 11,
-			Font = Enum.Font.Gotham,
-			AutoButtonColor = false,
-			LayoutOrder = index,
-		}, tabStrip)
-		round(button, 6)
-		stroke(button, THEME.stroke, 1)
-		table.insert(self.tabs, { button = button, page = page, name = tabSpec.name })
-
-		for _, rowSpec in ipairs(tabSpec.rows) do
-			self:createRow(page, rowSpec)
-		end
-	end
-
-	self:SelectTab(self.tabs[1])
-
-	self:setupDrag(titleBar)
-	self:Refresh()
-	self.built = true
-	return self
-end
-
-function Panel:setupDrag(titleBar)
-	local dragging = false
-	local dragStart = Vector2.new(0, 0)
-	local startPosition = UDim2.new(0, 0, 0, 0)
-
-	titleBar.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1
-			or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			dragStart = UserInputService:GetMouseLocation()
-			startPosition = self.root.Position
-		end
-	end)
-
-	UserInputService.InputChanged:Connect(function(input)
-		if not dragging then
-			return
-		end
-		if input.UserInputType == Enum.UserInputType.MouseMovement
-			or input.UserInputType == Enum.UserInputType.Touch then
-			local mouse = UserInputService:GetMouseLocation()
-			local delta = mouse - dragStart
-			self.root.Position = UDim2.new(
-				startPosition.X.Scale,
-				startPosition.X.Offset + delta.X,
-				startPosition.Y.Scale,
-				startPosition.Y.Offset + delta.Y
-			)
-		end
-	end)
-
-	UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1
-			or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = false
-		end
-	end)
-end
-
-function Panel:SelectTab(tab)
-	if not tab then
-		return
-	end
-	for _, entry in ipairs(self.tabs) do
-		local active = entry == tab
-		entry.page.Visible = active
-		entry.button.BackgroundColor3 = active and THEME.surfaceActive or THEME.surface
-		entry.button.TextColor3 = active and THEME.text or THEME.textDim
-	end
-	self.current = tab
-end
-
-function Panel:Refresh()
-	for _, refresh in ipairs(self.controls) do
-		local ok, err = pcall(refresh)
-		if not ok then
-			warn("[ESP] error refrescando control:", err)
-		end
-	end
-
-	if self.footer then
-		local espKey = Util.keyName(self.ctx.get("keys.esp"))
-		local hitboxKey = Util.keyName(self.ctx.get("keys.hitbox"))
-		local panelKey = Util.keyName(self.ctx.get("keys.panel"))
-		self.footer.Text = string.format(
-			"%s: ESP   %s: Hitbox   %s: panel",
-			espKey,
-			hitboxKey,
-			panelKey
+	-- Color3: tres componentes 0..1
+	if type(value.R) == "number" and type(value.G) == "number" and type(value.B) == "number" then
+		return "c", string.format(
+			"%02X%02X%02X",
+			math.floor(value.R * 255),
+			math.floor(value.G * 255),
+			math.floor(value.B * 255)
 		)
 	end
-end
 
-function Panel:Minimize()
-	local collapsed = self.root.Size.Y.Offset < 100
-	local target = collapsed and UDim2.fromOffset(380, 470) or UDim2.fromOffset(380, 40)
-	self.root.Size = target
-	self.content.Visible = collapsed
-end
-
-function Panel:Toggle()
-	if not self.gui or not self.root then
-		return
+	-- EnumItem (KeyCode): tiene Name
+	if type(value.Name) == "string" then
+		return "e", value.Name
 	end
-	self.root.Visible = not self.root.Visible
+
+	return nil
 end
 
-function Panel:Show()
-	self.root.Visible = true
-end
-
-function Panel:Close()
-	if self.gui then
-		self.gui:Destroy()
-		self.gui = nil
-		self.root = nil
-		self.built = false
+local function decodeColor(hex)
+	if type(hex) ~= "string" or #hex ~= 6 then
+		return nil
 	end
+	local r = tonumber(hex:sub(1, 2), 16)
+	local g = tonumber(hex:sub(3, 4), 16)
+	local b = tonumber(hex:sub(5, 6), 16)
+	if not r or not g or not b then
+		return nil
+	end
+	return Color3.fromRGB(r, g, b)
 end
 
-return Panel
+--[[
+	Busca un KeyCode por nombre. Enum.KeyCode no se puede indexar con
+	strings, así que se recorre la enum.
+]]
+local function keyCodeFromName(name)
+	local enum = Enum and Enum.KeyCode
+	if not enum then
+		return nil
+	end
+
+	if type(enum.GetEnumItems) == "function" then
+		for _, item in ipairs(enum:GetEnumItems()) do
+			if item.Name == name then
+				return item
+			end
+		end
+		return nil
+	end
+
+	for _, item in pairs(enum) do
+		if type(item) == "table" and item.Name == name then
+			return item
+		end
+	end
+
+	return nil
+end
+
+local function decodeValue(kind, payload)
+	if kind == "n" then
+		return tonumber(payload)
+	end
+	if kind == "b" then
+		return payload == "true"
+	end
+	if kind == "s" then
+		return (payload:gsub("\\n", "\n"))
+	end
+	if kind == "c" then
+		return decodeColor(payload)
+	end
+	if kind == "e" then
+		return keyCodeFromName(payload)
+	end
+	return nil
+end
+
+--[[
+	Aplana la configuración a rutas con puntos.
+
+	Una hoja es cualquier valor que no sea una tabla de configuración:
+	los Color3, los EnumItem y los escalares. En Roblox type() devuelve
+	"userdata" para Color3 y EnumItem, así que el chequeo de "tabla"
+	no alcanza: se usa la misma detección que en encodeValue.
+]]
+local function isLeaf(value)
+	if type(value) ~= "table" then
+		return true
+	end
+	if type(value.R) == "number" and type(value.G) == "number" and type(value.B) == "number" then
+		return true
+	end
+	if type(value.Name) == "string" then
+		return true
+	end
+	return false
+end
+
+local function flatten(node, prefix, out)
+	for key, value in pairs(node) do
+		local path = prefix and (prefix .. "." .. key) or tostring(key)
+		if isLeaf(value) then
+			out[path] = value
+		else
+			flatten(value, path, out)
+		end
+	end
+	return out
+end
+
+--[[
+	Serializa la configuración completa.
+]]
+function Store.encode(config)
+	local flat = flatten(config, nil, {})
+	local lines = {}
+
+	-- orden estable: las claves ordenadas dan un archivo comparable
+	local keys = {}
+	for path in pairs(flat) do
+		table.insert(keys, path)
+	end
+	table.sort(keys)
+
+	for _, path in ipairs(keys) do
+		local kind, payload = encodeValue(flat[path])
+		if kind then
+			table.insert(lines, path .. "=" .. kind .. ":" .. payload)
+		end
+	end
+
+	return table.concat(lines, "\n")
+end
+
+--[[
+	Deserializa un texto en una tabla { ruta = valor }.
+]]
+function Store.decode(text)
+	local values = {}
+
+	for line in string.gmatch(text or "", "[^\n]+") do
+		local path, payload = string.match(line, "^([^=]+)=(.-)$")
+		if path and payload then
+			local kind, body = string.match(payload, "^(.):(.*)$")
+			if kind then
+				local value = decodeValue(kind, body)
+				if value ~= nil then
+					values[path] = value
+				end
+			end
+		end
+	end
+
+	return values
+end
+
+--[[
+	Escribe la configuración a disco. Devuelve true/false.
+]]
+function Store.write(config)
+	if not hasFileApi() then
+		return false
+	end
+
+	local ok, err = pcall(writefile, Store.FILE_NAME, Store.encode(config))
+	if not ok then
+		warn("[ESP] no se pudo guardar la config:", err)
+		return false
+	end
+	return true
+end
+
+--[[
+	Lee la configuración de disco. Devuelve una tabla de valores o nil.
+]]
+function Store.read()
+	if not hasFileApi() then
+		return nil
+	end
+
+	if type(isfile) == "function" and not isfile(Store.FILE_NAME) then
+		return nil
+	end
+
+	local ok, data = pcall(readfile, Store.FILE_NAME)
+	if not ok or type(data) ~= "string" then
+		return nil
+	end
+
+	return Store.decode(data)
+end
+
+--[[
+	Aplica los valores leídos sobre la configuración viva.
+
+	El setter se pasa por parámetro para que el motor lo use: escribir
+	por el motor dispara los listeners (la GUI se actualiza) y reasigna
+	los atajos cuando cambia una tecla. Con un setter propio, la carga
+	sería silenciosa.
+
+	Devuelve la cantidad de claves aplicadas.
+]]
+function Store.apply(values, setter)
+	if not values then
+		return 0
+	end
+
+	local applied = 0
+	for path, value in pairs(values) do
+		if setter(path, value) then
+			applied = applied + 1
+		end
+	end
+
+	return applied
+end
+
+return Store
 end
 
 -- =====================================================
@@ -2563,22 +3053,19 @@ __esp_modules["ESP"] = function()
 		local ESP = loadstring(game:HttpGet("<URL>/roblox/esp_hitbox.lua"))()
 		ESP:Start()
 
-	La API pública:
+	El motor NO trae GUI: la interfaz la arma Rayfield Gen2 por fuera
+	(examples/esp_rayfield.lua) y se engancha con la API de acá.
 
 		ESP:Start()            arranca el loop de render y los keybinds
 		ESP:Stop()             para todo y restaura las hitboxes
-		ESP:Destroy()          libera overlays, panel y conexiones
+		ESP:Destroy()          libera overlays y conexiones
 		ESP:Get("esp.maxDistance")
 		ESP:Set("esp.boxStyle", "Corners")
-		ESP:OnChanged(fn)      fn(path, value)
+		ESP:OnChanged(fn)      fn(path, value) cuando cambia la config
+		ESP:OnPanelToggle(fn)  la GUI se registra acá para togglear la ventana
+		ESP:TogglePanel()      dispara el evento de la GUI
 		ESP:RestoreHitbox()    devuelve las hitboxes a su tamaño original
 		ESP:ResetConfig()      vuelve a los valores por defecto
-		ESP:BuildPanel()       panel propio (si no hay NOVA UI cargado)
-		ESP:TogglePanel()
-
-	Si NOVA UI ya está en el entorno, el panel propio no se arma: se supone
-	que examples/esp_nova_demo.lua arma el suyo con los componentes del
-	framework.
 
 	Variables de entorno:
 
@@ -2592,12 +3079,16 @@ local Config = __esp_require("Config")
 local Esp = __esp_require("Esp")
 local Hitbox = __esp_require("Hitbox")
 local Input = __esp_require("Input")
-local Panel = __esp_require("Panel")
+local Store = __esp_require("Store")
 
 local ESP = {}
 ESP.__index = ESP
 
-ESP.VERSION = "1.0.0"
+ESP.VERSION = "2.0.0"
+
+-- el módulo de persistencia queda expuesto para que la GUI o un script
+-- externo puedan exportar la configuración
+ESP.Store = nil
 
 --------------------------------------------------------------------------
 -- construcción
@@ -2609,11 +3100,12 @@ local config = Config.new()
 local esp
 local hitbox
 local input
-local panel
+local scheduleSave
 
 local ctx = {
 	config = config,
 	listeners = {},
+	panelListeners = {},
 }
 
 local function notify(path, value)
@@ -2645,22 +3137,40 @@ function ctx.set(path, value)
 	end
 	if string.sub(path, 1, 5) == "keys." then
 		ESP:Rebind()
-		if panel then
-			panel:Refresh()
-		end
 	end
 
 	notify(path, value)
+	scheduleSave()
 	return true
 end
 
 esp = Esp.new(ctx)
 hitbox = Hitbox.new(ctx)
 input = Input.new(ctx)
-panel = nil
 
-ctx.input = input
 ctx.engine = ESP
+
+ESP.Store = Store
+
+--------------------------------------------------------------------------
+-- persistencia
+--------------------------------------------------------------------------
+
+--[[
+	Guarda con delay: arrastrar un slider dispara decenas de cambios por
+	segundo y no tiene sentido escribir el archivo en cada uno.
+]]
+local saveTimer = nil
+
+scheduleSave = function()
+	if saveTimer then
+		return
+	end
+	saveTimer = task.delay(1.5, function()
+		saveTimer = nil
+		Store.write(config)
+	end)
+end
 
 --------------------------------------------------------------------------
 -- loop
@@ -2715,13 +3225,62 @@ function ESP:Set(path, value)
 	return ctx.set(path, value)
 end
 
+--[[
+	Se dispara cuando cambia un valor de la configuración.
+]]
 function ESP:OnChanged(callback)
 	table.insert(ctx.listeners, callback)
 	return callback
 end
 
+--[[
+	La GUI (Rayfield Gen2) se registra acá para recibir el pedido de
+	mostrar/ocultar la ventana.
+]]
+function ESP:OnPanelToggle(callback)
+	table.insert(ctx.panelListeners, callback)
+	return callback
+end
+
+--[[
+	Dispara el evento de la GUI. Si no hay ninguna registrada, no pasa
+	nada: el motor funciona igual sin interfaz.
+]]
+function ESP:TogglePanel()
+	for _, listener in ipairs(ctx.panelListeners) do
+		local ok, err = pcall(listener)
+		if not ok then
+			warn("[ESP] error en listener de panel:", err)
+		end
+	end
+end
+
 function ESP:GetConfig()
 	return config
+end
+
+--[[
+	Guarda la configuración a disco (si el executor tiene writefile).
+]]
+function ESP:SaveConfig()
+	return Store.write(config)
+end
+
+--[[
+	Carga la configuración de disco. Devuelve cuántas claves se aplicaron.
+
+	Los valores entran por ctx.set: así los listeners de la GUI se
+	disparan y los atajos se reasignan si cambió una tecla.
+]]
+function ESP:LoadConfig()
+	local values = Store.read()
+	local applied = Store.apply(values, function(path, value)
+		return ctx.set(path, value)
+	end)
+	if applied > 0 then
+		notify("config", config)
+	end
+	return applied
 end
 
 function ESP:Start()
@@ -2732,6 +3291,10 @@ function ESP:Start()
 	input:Start()
 	esp:Start()
 	hitbox:Start()
+
+	-- la carga va antes del rebind: si el archivo trae otras teclas,
+	-- los atajos tienen que quedar con las de la config guardada
+	ESP:LoadConfig()
 	ESP:Rebind()
 
 	connection = RunService.RenderStepped:Connect(onRenderStep)
@@ -2751,10 +3314,6 @@ end
 
 function ESP:Destroy()
 	ESP:Stop()
-	if panel then
-		panel:Close()
-		panel = nil
-	end
 	return ESP
 end
 
@@ -2782,48 +3341,9 @@ function ESP:ResetConfig()
 	esp:ResetRenderer()
 	hitbox:restoreAll()
 	ESP:Rebind()
-	if panel then
-		panel:Refresh()
-	end
 	notify("config", config)
+	scheduleSave()
 	return ESP
-end
-
---[[
-	Panel propio. Si NOVA está cargado se deja el panel en manos del
-	framework (examples/esp_nova_demo.lua).
-]]
-function ESP:BuildPanel()
-	if panel then
-		return panel
-	end
-
-	local env = (type(getgenv) == "function" and getgenv()) or _G
-	if env.NOVA then
-		return nil
-	end
-
-	panel = Panel.new(ctx)
-	panel:Build()
-	return panel
-end
-
-function ESP:GetPanel()
-	return panel
-end
-
-function ESP:TogglePanel()
-	if panel and not panel.built then
-		panel = nil
-	end
-	if not panel then
-		ESP:BuildPanel()
-		if not panel then
-			return nil
-		end
-	end
-	panel:Toggle()
-	return panel
 end
 
 --------------------------------------------------------------------------
@@ -2835,7 +3355,6 @@ env.ESP = ESP
 
 if env.ESP_AUTOSTART ~= false then
 	ESP:Start()
-	ESP:BuildPanel()
 end
 
 return ESP

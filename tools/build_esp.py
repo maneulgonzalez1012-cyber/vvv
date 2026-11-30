@@ -34,11 +34,13 @@ OUT = ROOT / "roblox" / "esp_hitbox.lua"
 ORDER = [
     "Config",
     "Util",
+    "Bones",
+    "Chams",
     "Render",
     "Esp",
     "Hitbox",
     "Input",
-    "Panel",
+    "Store",
     "ESP",
 ]
 
@@ -108,10 +110,12 @@ def build():
         '--[[\n'
         "\tESP + Hitbox expander — para Roblox.\n"
         "\tGenerado por tools/build_esp.py — NO EDITAR A MANO.\n"
-        "\tFuente: src/ESP/ (8 módulos)\n\n"
+        f"\tFuente: src/ESP/ ({len(ORDER)} módulos)\n\n"
         "\tCargar:\n"
         '\t\tlocal ESP = loadstring(game:HttpGet("<URL>/roblox/esp_hitbox.lua"))()\n\n'
         "\tAutostart activo. getgenv().ESP_AUTOSTART = false lo desactiva.\n"
+        "\tLa GUI es Rayfield Gen2 (examples/esp_rayfield.lua): este\n"
+        "\tartefacto no trae panel propio.\n"
         "]]\n\n"
         "local __esp_modules = {}\n"
         "local __esp_cache = {}\n\n"

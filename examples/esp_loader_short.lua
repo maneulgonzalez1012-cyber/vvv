@@ -1,9 +1,9 @@
 --[[
-	esp_loader_short.lua — carga corta del motor ESP.
+	esp_loader_short.lua — carga corta: Rayfield Gen2 + motor ESP + GUI.
 
 	LA LÍNEA MÁS CORTA QUE SIRVE (pegar y ejecutar):
 
-		loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/381d3d9/roblox/esp_hitbox.lua"))()
+		loadstring(game:HttpGet("https://sirius.menu/gen2"))();loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/381d3d9/roblox/esp_hitbox.lua"))();loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/381d3d9/examples/esp_rayfield.lua"))()
 
 	Esa línea no avisa nada si falla: si el script no carga, no vas a saber
 	si fue la red, el DNS o el propio script. Para eso está la versión de
@@ -23,35 +23,36 @@
 ]]
 
 local REPO = "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/381d3d9"
+local RAYFIELD = "https://sirius.menu/gen2"
 
-local function load(path)
-	local url = REPO .. path
-
+local function load(url, label)
 	local ok, src = pcall(game.HttpGet, game, url)
 	if not ok then
-		error("[ESP] HttpGet falló: " .. tostring(src) .. "\nURL: " .. url, 0)
+		error("[" .. label .. "] HttpGet falló: " .. tostring(src) .. "\nURL: " .. url, 0)
 	end
 
 	local chunk, err = loadstring(src)
 	if not chunk then
-		error("[ESP] loadstring falló: " .. tostring(err) .. "\nURL: " .. url, 0)
+		error("[" .. label .. "] loadstring falló: " .. tostring(err) .. "\nURL: " .. url, 0)
 	end
 
 	local ok2, result = pcall(chunk)
 	if not ok2 then
-		error("[ESP] error al ejecutar: " .. tostring(result) .. "\nURL: " .. url, 0)
+		error("[" .. label .. "] error al ejecutar: " .. tostring(result) .. "\nURL: " .. url, 0)
 	end
 
 	return result
 end
 
--- 1) motor (se autostartea: dibuja el ESP y arma su panel)
-load("/roblox/esp_hitbox.lua")
-
--- 2) si hay NOVA UI cargado, el panel se controla desde el framework
 local env = (type(getgenv) == "function" and getgenv()) or _G
-if env.NOVA then
-	load("/examples/esp_nova_demo.lua")
-end
+
+-- 1) Rayfield Gen2 (la GUI real)
+env.Rayfield = load(RAYFIELD, "Rayfield")
+
+-- 2) motor (se autostartea: ESP + hitbox)
+env.ESP = load(REPO .. "/roblox/esp_hitbox.lua", "ESP")
+
+-- 3) GUI sobre el motor
+load(REPO .. "/examples/esp_rayfield.lua", "GUI")
 
 print("[ESP] listo — F: ESP · G: hitbox · RightShift: panel")
