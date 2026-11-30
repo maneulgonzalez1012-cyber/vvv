@@ -253,3 +253,123 @@ Lo que **no** se puede verificar sin Roblox: el render real (Drawing vs
 GUI), la replicación de las hitboxes al servidor, la resolución de la URL
 `raw.githubusercontent.com` desde el executor y el comportamiento visual de
 la ventana de Rayfield. Eso se prueba a mano en un executor.
+
+---
+
+## Turbo de velocidad — Driving Empire
+
+Módulo aparte del ESP. Hace una sola cosa: que el auto corra mucho más de
+lo que el juego permite, y que se pueda **volver atrás** en cualquier
+momento.
+
+### Antes de nada: los números no son inventados
+
+Estos son los umbrales reales del juego, y son la razón de que el turbo
+tenga techo:
+
+| Valor | Qué pasa |
+|---|---|
+| ~525 studs/s | `VehicleTeleportDetectionController` (guardia del cliente) empieza a leer el movimiento como teletransporte |
+| >1000 studs/s | reportes de la comunidad ubican ahí la detección del servidor |
+| 250–500 | rango en el que trabajan los hubs que siguen vivos |
+
+Por eso el modo **Suave** apunta a 480 y el modo **Turbo** a 512: los dos
+quedan debajo del primer umbral. El motor no deja poner 5000 aunque se lo
+pidas — recorta y avisa.
+
+**Esto no hace la cuenta invisible.** Bajar el riesgo no es lo mismo que
+eliminarlo: es tu cuenta y la decisión es tuya.
+
+### Archivos
+
+| Archivo | Qué es |
+|---|---|
+| `src/CARDRIVE/` | fuente modular (7 módulos + entrada) |
+| `tools/build_cardrive.py` | empaquetador → `roblox/de_turbo.lua` |
+| `roblox/de_turbo.lua` | artefacto de un solo `loadstring` |
+| `examples/de_turbo_rayfield.lua` | panel Rayfield Gen2 (medidor en vivo + diagnóstico) |
+| `examples/de_turbo_loader.lua` | carga segura: Rayfield + motor + panel |
+| `examples/de_turbo_loader_short.lua` | la línea corta |
+| `tools/de_mock.lua` | mock de Roblox (instancias, auto, teclado, disco) |
+| `tools/de_selftest.lua` | banco de pruebas del motor |
+| `tools/de_gui_selftest.lua` | banco de pruebas del panel |
+| `tools/run_de_tests.py` | corre las dos suites (Lua 5.4 vía lupa) |
+
+### Uso
+
+```lua
+loadstring(game:HttpGet(
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/9d9af21/examples/de_turbo_loader.lua"
+))()
+```
+
+Solo el motor, sin panel:
+
+```lua
+loadstring(game:HttpGet(
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/9d9af21/roblox/de_turbo.lua"
+))()
+```
+
+Atajos: **RightCtrl** prende/apaga · **RightAlt** cambia Suave/Turbo.
+Ninguna tecla de manejo se toca (nada de W, A, S, D, flechas ni espacio), y
+`K` queda libre para la ventana de Rayfield.
+
+### Cómo empuja
+
+Dos canales, y el panel deja elegir:
+
+**`assist` (por defecto).** Crea un `LinearVelocity` sobre el asiento del
+auto, empuja mientras el pedal está pisado y lo **destruye** al soltarlo. No
+escribe ni un número en el vehículo: para el servidor el auto sigue siendo
+el de fábrica y el empujón solo existe en la simulación local mientras dura.
+
+**`legacy`.** Abre `MaxSpeed`/`Torque` del asiento, los `NumberValue` de la
+carpeta `Handling`/`DriveInfo` y las ruedas. Es el método clásico y el que
+funciona en temporadas donde el chasis expone sus números, pero escribe en
+el auto: el dueño de red manda esos valores al servidor.
+
+Cada escritura guarda el original antes de tocar nada. Al soltar el pedal,
+al bajarte del auto, al cambiar de vehículo y al apagar el turbo, **todo
+vuelve a su valor de fábrica** — el contador de la pestaña Diagnóstico
+muestra cuántos valores se restauraron.
+
+### Reglas de convivencia
+
+- **Sin pedal no empuja.** El turbo acelera tu auto; no lo maneja.
+- **Al bajarte, se apaga solo.** No queda un auto prestado con la config abierta.
+- **Recargar el script no duplica nada.** `Turbo.install()` devuelve la
+  instancia viva; si querés empezar de cero, `T:destroy()` y volvés a cargar.
+- **El panel es opcional.** Si Rayfield no carga, el motor sigue con los atajos.
+
+### Detecta el auto de tres formas
+
+En orden, y corta en la primera que dé algo:
+
+1. `Humanoid.SeatPart` — el jugador está sentado (lo más confiable)
+2. el personaje quedó dentro del modelo del auto
+3. `workspace.Vehicles` con un `Owner`/`Driver` que apunte al jugador
+
+La pestaña **Diagnóstico** dice cuál de las tres se usó. Si dice "sin
+detectar" con el jugador manejando, ese es el dato que hace falta para
+arreglarlo.
+
+### Diagnóstico
+
+Escribí `?diagnostico` en la barra de comandos, o tocá el botón del panel.
+Imprime auto detectado, origen, pedal, velocidad, canal y último error.
+
+### Pruebas
+
+```bash
+python3 tools/run_de_tests.py     # build + motor + panel
+```
+
+Verificación actual: **motor 102 checks**, **panel 51 checks**, cero fallos.
+El motor está escrito para correr también en Lua 5.4 (sin `math.clamp` ni
+`table.clear`) justamente para poder probarlo sin Roblox.
+
+Lo que **no** se puede verificar sin el juego: que el `LinearVelocity` mueva
+el chasis de verdad, cómo se comporta el servidor ante cada canal y si el
+juego cambió de estructura esta semana. Eso se prueba a mano, en una cuenta
+que no te importe.
