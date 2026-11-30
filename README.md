@@ -83,7 +83,7 @@ incluido, y si detecta NOVA UI cargado le pasa el control al framework:
 
 ```lua
 loadstring(game:HttpGet(
-  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/381d3d9/examples/esp_loader.lua"
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/6e25a8f/examples/esp_loader.lua"
 ))()
 ```
 
