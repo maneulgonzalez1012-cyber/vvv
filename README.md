@@ -62,37 +62,44 @@ hitbox de cámara).
 | `tools/build_esp.py` | empaquetador → `roblox/esp_hitbox.lua` |
 | `roblox/esp_hitbox.lua` | artefacto de un solo `loadstring` |
 | `examples/esp_loader.lua` | carga segura (URL pineada a commit) |
+| `examples/esp_loader_short.lua` | carga corta, una línea + variante con control de errores |
 | `examples/esp_nova_demo.lua` | control del motor desde NOVA UI |
 | `tools/esp_selftest.lua` | banco de pruebas contra un mock de Roblox |
 
 ### Uso
 
-```lua
-local ESP = loadstring(game:HttpGet(
-  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/381d3d91eee4507145bc53c07346261c906eb33c/roblox/esp_hitbox.lua"
-))()
-```
-
-O el loader, que reporta los errores de red y de `loadstring` con el URL
-incluido:
+La línea más corta que sirve:
 
 ```lua
-loadstring(game:HttpGet(
-  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/381d3d91eee4507145bc53c07346261c906eb33c/examples/esp_loader.lua"
-))()
-```
-
-O, para seguir la última versión de la rama:
-
-```lua
-local ESP = loadstring(game:HttpGet(
-  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/61beed74-vvv/roblox/esp_hitbox.lua"
-))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/381d3d9/roblox/esp_hitbox.lua"))()
 ```
 
 El motor se autostartea: ya dibuja el ESP y arma su panel propio. Con
 `getgenv().ESP_AUTOSTART = false` queda apagado y se arranca a mano con
 `ESP:Start()`.
+
+O el loader, que reporta los errores de red y de `loadstring` con el URL
+incluido, y si detecta NOVA UI cargado le pasa el control al framework:
+
+```lua
+loadstring(game:HttpGet(
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/381d3d9/examples/esp_loader.lua"
+))()
+```
+
+### URL corta
+
+El SHA abreviado a 7 caracteres es lo que GitHub resuelve para el raw: el
+commit entero no hace falta y la URL se acorta 33 caracteres.
+
+| Forma | URL | Nota |
+|---|---|---|
+| directa | `https://raw.githubusercontent.com/OWNER/REPO/381d3d9/ruta` | va al archivo, sin redirect |
+| con redirect | `https://github.com/OWNER/REPO/raw/381d3d9/ruta` | además abre en el navegador |
+| móvil | `https://raw.githubusercontent.com/OWNER/REPO/RAMA/ruta` | la más corta, pero se mueve con cada push |
+
+`game:HttpGet` sigue redirects, así que las dos primeras funcionan igual
+desde el executor.
 
 API:
 
