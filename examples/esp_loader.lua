@@ -1,0 +1,50 @@
+--[[
+	esp_loader.lua — carga segura del motor ESP + hitbox expander.
+
+	Copiá y pegá este script entero en tu executor.
+
+	El motor se autostartea: dibuja el ESP y arma su panel propio (con
+	tabs ESP / Hitbox / Teclas). Si ya tenés NOVA UI cargado, el motor no
+	arma su panel: usá examples/esp_nova_demo.lua para controlarlo desde
+	NOVA.
+
+	Teclas por defecto:
+		F           ESP on/off
+		G           hitbox expander on/off
+		RightShift  mostrar/ocultar el panel
+
+	La URL está pineada a un commit: sobrevive a un force-push y siempre
+	sirve el mismo contenido.
+]]
+
+local REPO = "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/61beed74-vvv"
+
+local function loadFrom(url)
+	local ok, src = pcall(game.HttpGet, game, url)
+	if not ok then
+		error("[ESP] HttpGet falló: " .. tostring(src) .. "\nURL: " .. url, 0)
+	end
+
+	local fn, err = loadstring(src)
+	if not fn then
+		error("[ESP] loadstring falló: " .. tostring(err) .. "\nURL: " .. url, 0)
+	end
+
+	local ok2, result = pcall(fn)
+	if not ok2 then
+		error("[ESP] error al ejecutar: " .. tostring(result) .. "\nURL: " .. url, 0)
+	end
+
+	return result
+end
+
+local ESP = loadFrom(REPO .. "/roblox/esp_hitbox.lua")
+if type(ESP) ~= "table" then
+	error("[ESP] el script no devolvió el motor", 0)
+end
+
+local env = (type(getgenv) == "function" and getgenv()) or _G
+env.ESP = ESP
+
+print("[ESP] listo — F: ESP · G: hitbox · RightShift: panel")
+print("[ESP] render: " .. tostring(ESP:Get("esp.renderMode")) .. " (Auto usa Drawing si el executor lo tiene)")
