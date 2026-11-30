@@ -3220,6 +3220,7 @@ end
 --------------------------------------------------------------------------
 
 local connection = nil
+local loadedFromDisk = false
 
 local function onRenderStep()
 	esp:Update()
@@ -3336,8 +3337,13 @@ function ESP:Start()
 	hitbox:Start()
 
 	-- la carga va antes del rebind: si el archivo trae otras teclas,
-	-- los atajos tienen que quedar con las de la config guardada
-	ESP:LoadConfig()
+	-- los atajos tienen que quedar con las de la config guardada.
+	-- Solo la primera vez: si el motor se frena y vuelve a arrancar, la
+	-- config en memoria ya es la que el usuario dejó.
+	if not loadedFromDisk then
+		loadedFromDisk = true
+		ESP:LoadConfig()
+	end
 	ESP:Rebind()
 
 	connection = RunService.RenderStepped:Connect(onRenderStep)
