@@ -77,14 +77,14 @@ el motor no trae panel, la ventana se arma con la librería oficial.
 La línea más corta que sirve:
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/b4e2e0d/roblox/esp_hitbox.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/75dbf72/roblox/esp_hitbox.lua"))()
 ```
 
 Eso carga **solo el motor**: dibuja el ESP, escucha los atajos y expone la
 API. Para tener la ventana de Rayfield, se carga la GUI:
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/b4e2e0d/examples/esp_rayfield.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/75dbf72/examples/esp_rayfield.lua"))()
 ```
 
 O el loader, que hace las tres cosas (Rayfield Gen2 → motor → GUI) y reporta
@@ -92,7 +92,7 @@ los errores de red y de `loadstring` con el URL incluido:
 
 ```lua
 loadstring(game:HttpGet(
-  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/e03a411/examples/esp_loader.lua"
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/75dbf72/examples/esp_loader.lua"
 ))()
 ```
 
@@ -142,8 +142,8 @@ commit entero no hace falta y la URL se acorta 33 caracteres.
 
 | Forma | URL | Nota |
 |---|---|---|
-| directa | `https://raw.githubusercontent.com/OWNER/REPO/b4e2e0d/ruta` | va al archivo, sin redirect |
-| con redirect | `https://github.com/OWNER/REPO/raw/e03a411/ruta` | además abre en el navegador |
+| directa | `https://raw.githubusercontent.com/OWNER/REPO/75dbf72/ruta` | va al archivo, sin redirect |
+| con redirect | `https://github.com/OWNER/REPO/raw/75dbf72/ruta` | además abre en el navegador |
 | móvil | `https://raw.githubusercontent.com/OWNER/REPO/RAMA/ruta` | la más corta, pero se mueve con cada push |
 
 `game:HttpGet` sigue redirects, así que las dos primeras funcionan igual
