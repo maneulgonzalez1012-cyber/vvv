@@ -155,26 +155,38 @@ Config.VALID = {
 --[[
 	¿El valor es un tipo de Roblox (Color3, EnumItem, Vector3...)?
 
-	En Roblox estos tipos son "userdata" para type(), pero en los mocks
-	de prueba son tablas con metatable. La regla que sirve para los dos
-	mundos: si la tabla tiene metatable, es un valor de Roblox y se copia
-	por referencia. Copiarlo a mano perdería el metatable y el valor
-	dejaria de ser un Color3 de verdad.
+	Esos valores se copian por referencia: son inmutables en la práctica
+	y clonarlos a mano perdería el tipo (un Color3 clonado deja de ser
+	un Color3).
+
+	En Roblox `typeof` los distingue sin problema. En los mocks de
+	prueba no existe `typeof`, así que se cae al chequeo por forma:
+	metatable (Color3, Vector3, CFrame) o Name+Value (EnumItem).
 ]]
 local function isRobloxValue(value)
 	if type(value) ~= "table" then
 		return false
 	end
+
+	if type(typeof) == "function" then
+		local ok, kind = pcall(typeof, value)
+		if ok and kind ~= nil then
+			return kind ~= "table"
+		end
+	end
+
 	-- Color3, Vector3, CFrame: tienen metatable
 	if getmetatable(value) ~= nil then
 		return true
 	end
+
 	-- EnumItem: en Roblox es userdata, en los mocks es una tabla con
 	-- Name. Ninguna tabla de configuración tiene un campo Name, así que
 	-- la regla es segura y mantiene la identidad de las teclas.
 	if type(value.Name) == "string" and value.Value ~= nil then
 		return true
 	end
+
 	return false
 end
 

@@ -27,6 +27,22 @@ local function hasFileApi()
 end
 
 --[[
+	Lee un campo de un valor sin que la lectura reviente.
+
+	En Roblox, indexar un campo que no existe en un userdata puede
+	elevar un error: esto lo envuelve en pcall y devuelve nil.
+]]
+local function field(value, name)
+	local ok, result = pcall(function()
+		return value[name]
+	end)
+	if not ok then
+		return nil
+	end
+	return result
+end
+
+--[[
 	Detecta el tipo de un valor.
 
 	typeof() no existe fuera de Roblox, así que el chequeo se hace por
@@ -50,18 +66,22 @@ local function encodeValue(value)
 	end
 
 	-- Color3: tres componentes 0..1
-	if type(value.R) == "number" and type(value.G) == "number" and type(value.B) == "number" then
+	local red = field(value, "R")
+	local green = field(value, "G")
+	local blue = field(value, "B")
+	if type(red) == "number" and type(green) == "number" and type(blue) == "number" then
 		return "c", string.format(
 			"%02X%02X%02X",
-			math.floor(value.R * 255),
-			math.floor(value.G * 255),
-			math.floor(value.B * 255)
+			math.floor(red * 255),
+			math.floor(green * 255),
+			math.floor(blue * 255)
 		)
 	end
 
 	-- EnumItem (KeyCode): tiene Name
-	if type(value.Name) == "string" then
-		return "e", value.Name
+	local name = field(value, "Name")
+	if type(name) == "string" then
+		return "e", name
 	end
 
 	return nil
@@ -92,7 +112,7 @@ local function keyCodeFromName(name)
 
 	if type(enum.GetEnumItems) == "function" then
 		for _, item in ipairs(enum:GetEnumItems()) do
-			if item.Name == name then
+			if field(item, "Name") == name then
 				return item
 			end
 		end
@@ -100,7 +120,7 @@ local function keyCodeFromName(name)
 	end
 
 	for _, item in pairs(enum) do
-		if type(item) == "table" and item.Name == name then
+		if field(item, "Name") == name then
 			return item
 		end
 	end
@@ -139,12 +159,18 @@ local function isLeaf(value)
 	if type(value) ~= "table" then
 		return true
 	end
-	if type(value.R) == "number" and type(value.G) == "number" and type(value.B) == "number" then
+
+	local red = field(value, "R")
+	local green = field(value, "G")
+	local blue = field(value, "B")
+	if type(red) == "number" and type(green) == "number" and type(blue) == "number" then
 		return true
 	end
-	if type(value.Name) == "string" then
+
+	if type(field(value, "Name")) == "string" then
 		return true
 	end
+
 	return false
 end
 

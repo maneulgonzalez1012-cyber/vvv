@@ -189,26 +189,38 @@ Config.VALID = {
 --[[
 	¿El valor es un tipo de Roblox (Color3, EnumItem, Vector3...)?
 
-	En Roblox estos tipos son "userdata" para type(), pero en los mocks
-	de prueba son tablas con metatable. La regla que sirve para los dos
-	mundos: si la tabla tiene metatable, es un valor de Roblox y se copia
-	por referencia. Copiarlo a mano perdería el metatable y el valor
-	dejaria de ser un Color3 de verdad.
+	Esos valores se copian por referencia: son inmutables en la práctica
+	y clonarlos a mano perdería el tipo (un Color3 clonado deja de ser
+	un Color3).
+
+	En Roblox `typeof` los distingue sin problema. En los mocks de
+	prueba no existe `typeof`, así que se cae al chequeo por forma:
+	metatable (Color3, Vector3, CFrame) o Name+Value (EnumItem).
 ]]
 local function isRobloxValue(value)
 	if type(value) ~= "table" then
 		return false
 	end
+
+	if type(typeof) == "function" then
+		local ok, kind = pcall(typeof, value)
+		if ok and kind ~= nil then
+			return kind ~= "table"
+		end
+	end
+
 	-- Color3, Vector3, CFrame: tienen metatable
 	if getmetatable(value) ~= nil then
 		return true
 	end
+
 	-- EnumItem: en Roblox es userdata, en los mocks es una tabla con
 	-- Name. Ninguna tabla de configuración tiene un campo Name, así que
 	-- la regla es segura y mantiene la identidad de las teclas.
 	if type(value.Name) == "string" and value.Value ~= nil then
 		return true
 	end
+
 	return false
 end
 
@@ -2803,6 +2815,22 @@ local function hasFileApi()
 end
 
 --[[
+	Lee un campo de un valor sin que la lectura reviente.
+
+	En Roblox, indexar un campo que no existe en un userdata puede
+	elevar un error: esto lo envuelve en pcall y devuelve nil.
+]]
+local function field(value, name)
+	local ok, result = pcall(function()
+		return value[name]
+	end)
+	if not ok then
+		return nil
+	end
+	return result
+end
+
+--[[
 	Detecta el tipo de un valor.
 
 	typeof() no existe fuera de Roblox, así que el chequeo se hace por
@@ -2826,18 +2854,22 @@ local function encodeValue(value)
 	end
 
 	-- Color3: tres componentes 0..1
-	if type(value.R) == "number" and type(value.G) == "number" and type(value.B) == "number" then
+	local red = field(value, "R")
+	local green = field(value, "G")
+	local blue = field(value, "B")
+	if type(red) == "number" and type(green) == "number" and type(blue) == "number" then
 		return "c", string.format(
 			"%02X%02X%02X",
-			math.floor(value.R * 255),
-			math.floor(value.G * 255),
-			math.floor(value.B * 255)
+			math.floor(red * 255),
+			math.floor(green * 255),
+			math.floor(blue * 255)
 		)
 	end
 
 	-- EnumItem (KeyCode): tiene Name
-	if type(value.Name) == "string" then
-		return "e", value.Name
+	local name = field(value, "Name")
+	if type(name) == "string" then
+		return "e", name
 	end
 
 	return nil
@@ -2868,7 +2900,7 @@ local function keyCodeFromName(name)
 
 	if type(enum.GetEnumItems) == "function" then
 		for _, item in ipairs(enum:GetEnumItems()) do
-			if item.Name == name then
+			if field(item, "Name") == name then
 				return item
 			end
 		end
@@ -2876,7 +2908,7 @@ local function keyCodeFromName(name)
 	end
 
 	for _, item in pairs(enum) do
-		if type(item) == "table" and item.Name == name then
+		if field(item, "Name") == name then
 			return item
 		end
 	end
@@ -2915,12 +2947,18 @@ local function isLeaf(value)
 	if type(value) ~= "table" then
 		return true
 	end
-	if type(value.R) == "number" and type(value.G) == "number" and type(value.B) == "number" then
+
+	local red = field(value, "R")
+	local green = field(value, "G")
+	local blue = field(value, "B")
+	if type(red) == "number" and type(green) == "number" and type(blue) == "number" then
 		return true
 	end
-	if type(value.Name) == "string" then
+
+	if type(field(value, "Name")) == "string" then
 		return true
 	end
+
 	return false
 end
 
