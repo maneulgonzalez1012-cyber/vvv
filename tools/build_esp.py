@@ -174,7 +174,11 @@ def main():
             + "\n".join(lines[:10])
         )
 
-    lines = content.count("\n") + 1
+    # igual que `wc -l`: un archivo que termina en newline no tiene una
+    # línea vacía al final
+    lines = content.count("\n")
+    if not content.endswith("\n"):
+        lines += 1
     print(f"escrito {OUT.relative_to(ROOT)}  ({lines} lineas, {len(content)} bytes)")
 
 
