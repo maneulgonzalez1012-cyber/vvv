@@ -69,7 +69,24 @@ hitbox de cámara).
 
 ```lua
 local ESP = loadstring(game:HttpGet(
-  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/<SHA>/roblox/esp_hitbox.lua"
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/381d3d91eee4507145bc53c07346261c906eb33c/roblox/esp_hitbox.lua"
+))()
+```
+
+O el loader, que reporta los errores de red y de `loadstring` con el URL
+incluido:
+
+```lua
+loadstring(game:HttpGet(
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/381d3d91eee4507145bc53c07346261c906eb33c/examples/esp_loader.lua"
+))()
+```
+
+O, para seguir la última versión de la rama:
+
+```lua
+local ESP = loadstring(game:HttpGet(
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/61beed74-vvv/roblox/esp_hitbox.lua"
 ))()
 ```
 

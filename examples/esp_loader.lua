@@ -17,7 +17,7 @@
 	sirve el mismo contenido.
 ]]
 
-local REPO = "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/61beed74-vvv"
+local REPO = "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/381d3d91eee4507145bc53c07346261c906eb33c"
 
 local function loadFrom(url)
 	local ok, src = pcall(game.HttpGet, game, url)
