@@ -437,6 +437,14 @@ local function applyCircleToDrawing(target, kind, x, y, radius, color, thickness
 	if not circle then
 		return
 	end
+
+	-- radio 0 = el círculo está apagado: se oculta en vez de dibujar
+	-- un punto invisible
+	if radius <= 0 then
+		circle.Visible = false
+		return
+	end
+
 	circle.Position = Vector2.new(x, y)
 	circle.Radius = radius
 	circle.Color = color
@@ -450,6 +458,13 @@ local function applyCircleToGui(target, kind, x, y, radius, color, thickness, fi
 	if not entry then
 		return
 	end
+
+	-- radio 0 = el círculo está apagado
+	if radius <= 0 then
+		entry.frame.Visible = false
+		return
+	end
+
 	entry.frame.Position = UDim2.fromOffset(x - radius, y - radius)
 	entry.frame.Size = UDim2.fromOffset(radius * 2, radius * 2)
 	entry.frame.BackgroundColor3 = color

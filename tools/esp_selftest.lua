@@ -366,6 +366,17 @@ RenderStepped:Fire()
 check("maxFOV descarta lo que está fuera de foco", countVisible("Line") == 0, countVisible("Line"))
 ESP:Set("esp.maxFOV", 0)
 
+-- el círculo de FOV: se dibuja cuando está prendido y se oculta cuando
+-- se apaga (radio 0 = apagado, no un punto en el centro de la pantalla)
+ESP:Set("esp.fovCircle", true)
+ESP:Set("esp.maxFOV", 120)
+RenderStepped:Fire()
+check("el círculo de FOV se dibuja cuando está prendido", countVisible("Circle") == 1, countVisible("Circle"))
+ESP:Set("esp.fovCircle", false)
+RenderStepped:Fire()
+check("el círculo de FOV se oculta cuando está apagado", countVisible("Circle") == 0, countVisible("Circle"))
+ESP:Set("esp.maxFOV", 0)
+
 -- después de Stop, el motor se puede volver a arrancar
 ESP:Start()
 RenderStepped:Fire()

@@ -439,6 +439,7 @@ function Esp:drawFovCircle(camera, viewport)
 	local target = self:getOverlayTarget()
 
 	if not cfg.fovCircle or cfg.maxFOV <= 0 or not self.nearestDistance then
+		-- radio 0: el backend oculta el círculo
 		target:setCircle("fov", 0, 0, 0, cfg.fovCircleColor, 1, false)
 		return
 	end

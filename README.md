@@ -143,7 +143,7 @@ commit entero no hace falta y la URL se acorta 33 caracteres.
 | Forma | URL | Nota |
 |---|---|---|
 | directa | `https://raw.githubusercontent.com/OWNER/REPO/da65ce3/ruta` | va al archivo, sin redirect |
-| con redirect | `https://github.com/OWNER/REPO/raw/381d3d9/ruta` | además abre en el navegador |
+| con redirect | `https://github.com/OWNER/REPO/raw/da65ce3/ruta` | además abre en el navegador |
 | móvil | `https://raw.githubusercontent.com/OWNER/REPO/RAMA/ruta` | la más corta, pero se mueve con cada push |
 
 `game:HttpGet` sigue redirects, así que las dos primeras funcionan igual
@@ -232,7 +232,7 @@ Todo lo que depende del juego o del build vive en `src/ESP/Config.lua`:
 
 ```sh
 python3 tools/build_esp.py                                  # src/ESP/ -> roblox/esp_hitbox.lua
-lua tools/esp_selftest.lua roblox/esp_hitbox.lua           # 54 checks del motor
+lua tools/esp_selftest.lua roblox/esp_hitbox.lua           # 56 checks del motor
 lua tools/esp_gui_selftest.lua roblox/esp_hitbox.lua examples/esp_rayfield.lua  # 31 checks
 ```
 
