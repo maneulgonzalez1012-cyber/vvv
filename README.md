@@ -47,3 +47,56 @@ loadstring(game:HttpGet(REPO .. "/examples/nova_demo.lua"))()
 
 - **Ctrl+K** — Command Palette
 - **RightShift** — Ocultar/mostrar ventana
+
+---
+
+## Ultra Simple Spy — Advanced Remote & Execution Inspector
+
+Archivo único autocontenido: [`roblox/ultra_simple_spy.lua`](roblox/ultra_simple_spy.lua).
+
+### Ejecutar en un executor
+
+```lua
+loadstring(game:HttpGet(
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/3d7e97d8-vvv/roblox/ultra_simple_spy.lua"
+))()
+```
+
+O cargar el archivo local directamente. El script se auto-inyecta; para cargarlo sin arrancar automáticamente (tests/manual):
+
+```lua
+getgenv().USS_NO_AUTO_START = true
+local Spy = loadstring(readfile("roblox/ultra_simple_spy.lua"))()
+Spy.Start()
+-- Spy.Restore() para desinyectar y restaurar hooks/GUI
+```
+
+### Arquitectura interna
+
+| Módulo | Responsabilidad |
+|--------|-----------------|
+| `Config` | Límites, depth, hotkey, defaults |
+| `Env / Cap` | Detección explícita de APIs del executor |
+| `Util` | Pack/unpack, escapado Luau, identificadores, tiempo |
+| `Serializer` | Valores Roblox → código Luau válido (datatypes, Instances, tablas, ciclos, depth) |
+| `JsonSafe / Json` | Proyección JSON segura + encoder JSON independiente |
+| `Diff` | Comparación estructural de argumentos con rutas exactas de cambio |
+| `Rules` | Ignore/Block por nombre o ruta exacta |
+| `Store` | Historial FIFO (500), colapso anti-spam consecutivo |
+| `Capture` | `__namecall`, hooks directos (`hookfunction` / fallback `__index`), listeners `OnClientEvent` |
+| `EnvInspector` | `decompile`, `getsenv`, `getupvalues`, `getconstants` con avisos limpios |
+| `Replay` | Ejecución protegida de payload editado + loop tester con STOP ALL |
+| `Export` | Sesión filtrada a `.txt` / `.json` vía `writefile` con fallback manual |
+| `UI` | Dark theme por código, lista virtualizada, 5 pestañas, draggable/resize/minimize |
+| `Spy` | Controlador `Start` / `Restore`, guardas de auto-inicio |
+
+### Controles
+
+- **RightShift** (configurable en la barra superior, p. ej. `F9`): ocultar/mostrar UI.
+- **[SPY]** flotante: restaurar ventana minimizada.
+- **Uninject**: restaura hooks, desconecta listeners, detiene loops y destruye la GUI.
+- Pestañas: `1 Code`, `2 Origin`, `3 Diff`, `4 Rules`, `5 Console`.
+
+### Notas de capacidad
+
+El script nunca asume que una API de executor existe. Si falta `hookmetamethod`, `hookfunction`, `getnamecallmethod`, `checkcaller`, `decompile`, `getsenv`, `writefile`, `loadstring` o clipboard, lo reporta en la consola interna y degrada de forma explícita. Los valores no verificados no se inventan: las rutas de Instances se reconstruyen desde `game`, y los tipos no soportados se muestran como comentarios Luau válidos.
