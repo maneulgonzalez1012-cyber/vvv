@@ -1905,6 +1905,15 @@ function Replay:stopAll()
     self.console:warn("STOP ALL requested; active loops cancelled.")
 end
 
+function Replay:waitInterruptible(seconds, token)
+    local remaining = seconds
+    while remaining > 0 and self.stopToken == token do
+        local step = math.min(remaining, 0.05)
+        task.wait(step)
+        remaining = remaining - step
+    end
+end
+
 function Replay:executeCode(code)
     local loader = Cap.loader
     if not loader then
@@ -1981,7 +1990,7 @@ function Replay:replayCall(call, times, delay)
                 break
             end
             if i < times and delay > 0 then
-                task.wait(delay)
+                self:waitInterruptible(delay, token)
             end
         end
         self.activeLoops = math.max(0, self.activeLoops - 1)
