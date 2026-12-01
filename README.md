@@ -87,15 +87,18 @@ Spy.Start()
 | `EnvInspector` | `decompile`, `getsenv`, `getupvalues`, `getconstants` con avisos limpios |
 | `Replay` | Ejecución protegida de payload editado + loop tester con STOP ALL |
 | `Export` | Sesión filtrada a `.txt` / `.json` vía `writefile` con fallback manual |
-| `UI` | Dark theme por código, lista virtualizada, 5 pestañas, draggable/resize/minimize |
+| `UI` | Fachada: adaptador **Rayfield Gen2** (v1.2.0) con fallback a la GUI dark integrada si Rayfield no puede cargarse |
+| `RayfieldUI` | Adaptador sobre Rayfield Gen2: 7 pestañas, lista de llamadas virtualizada, editor, consola, reglas, diff, settings |
+| `LegacyUI` | GUI dark por código (lista virtualizada, draggable/resize/minimize), solo fallback |
 | `Spy` | Controlador `Start` / `Restore`, guardas de auto-inicio |
 
-### Controles
+### Controles (Rayfield Gen2)
 
-- **RightShift** (configurable en la barra superior, p. ej. `F9`): ocultar/mostrar UI.
-- **[SPY]** flotante: restaurar ventana minimizada.
-- **Uninject**: restaura hooks, desconecta listeners, detiene loops y destruye la GUI.
-- Pestañas: `1 Code`, `2 Origin`, `3 Diff`, `4 Rules`, `5 Console`.
+- **Tecla de menú**: la keybind de menú integrada de Rayfield (engranaje *Rayfield Settings*, arriba a la derecha) oculta/muestra la ventana; close/minimise están en la barra de título.
+- **Uninject** (pestaña `Settings`): restaura hooks, desconecta listeners, detiene loops y destruye la GUI (popup de confirmación).
+- Pestañas: `Calls`, `Payload`, `Origin`, `Diff`, `Rules`, `Console`, `Settings`.
+- Seleccionar una llamada en `Calls` navega a `Payload` con el snippet editable; `Arm Exec` + `Execute` abre el popup de confirmación.
+- Si se usa el fallback integrado: **RightShift** oculta/muestra, **[SPY]** restaura, pestañas `1 Code`…`5 Console`.
 
 ### Notas de capacidad
 
@@ -107,4 +110,13 @@ El script nunca asume que una API de executor existe. Si falta `hookmetamethod`,
 - **Incoming RemoteFunction:** captura de `OnClientInvoke` además de `OnClientEvent`. Envuelve callbacks existentes, intercepta nuevas asignaciones vía `__newindex` cuando el executor lo permite, y usa polling de 1s como fallback. `Restore` devuelve los callbacks originales.
 - **Ejecución de editor blindada:** `Execute` requiere armar explícitamente (`Arm Exec`, apagado por defecto) y pasar por un modal de confirmación con preview y heurística de APIs sensibles (`HttpGet`, `request`, `writefile`, `loadstring`, hooks, etc.). `Replay:executeCode` rechaza payloads si no está armado.
 - **Límites de replay reducidos:** máximo 100 repeticiones (antes 10,000), delay mínimo 0.05s, máximo 60s. Los valores fuera de rango se ajustan al límite y se avisa en consola. `STOP ALL` sigue siendo interruptible.
-- **Superficie de red:** el archivo inspector no contiene `HttpGet`, `HttpPost` ni `request()`; la única escritura local es `writefile` para exportaciones bajo `UltraSimpleSpy/`, con fallback manual si no existe.
+- **Superficie de red (v1.1.0):** el núcleo del inspector no contiene `HttpGet`, `HttpPost` ni `request()`; la única escritura local es `writefile` para exportaciones bajo `UltraSimpleSpy/`, con fallback manual si no existe. *(Ver v1.2.0 para la carga de Rayfield.)*
+
+### GUI Rayfield Gen2 (v1.2.0)
+
+- La GUI ahora es **Rayfield Gen2** (Sirius Software, MPL-2.0). El adaptador carga la librería oficial con `loadstring(game:HttpGet("https://sirius.menu/rayfield-gen2"))()`, con fallback al asset de release `1.2.7` en GitHub. Se puede inyectar una librería ya cargada vía `getgenv().USS_RAYFIELD` o forzar otra URL con `getgenv().USS_RAYFIELD_URL`.
+- **Núcleo intacto:** Capture/Store/Rules/Replay/Export/Serializer/Diff/EnvInspector no cambian; solo se reemplazó la capa de presentación. Todas las funciones (captura bidireccional, replay/loop, editor armado, diff A/B, reglas, export, consola) siguen disponibles a través de Rayfield.
+- **Lista de llamadas virtualizada** dentro de una pestaña Rayfield (Rayfield no trae lista virtual, se compone sobre su `tabPage`), editor multilínea, consolas con append incremental, dropdowns de tipo/tema, toggles y grupos de botones.
+- **Analytics de Rayfield desactivadas por defecto** (`getgenv().RAYFIELD_ANALYTICS = false` si no estaba definido); no se envía telemetría SIA salvo opt-in explícito.
+- **Fallback:** si `loadstring`/`HttpGet` no están disponibles o la carga falla, el inspector sigue funcionando con la GUI dark integrada (`LegacyUI`) y lo avisa en consola.
+- **Superficie de red (v1.2.0):** la única llamada de red del archivo es `game:HttpGet` para descargar Rayfield Gen2 (más el `HttpGet` interno de la propia librería para fuentes/iconos). El núcleo de captura/replay no añade red.

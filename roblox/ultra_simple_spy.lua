@@ -27,7 +27,7 @@
 ]]
 
 local Spy = {}
-local VERSION = "1.1.0"
+local VERSION = "1.2.0"
 local unpackFn = table.unpack or unpack
 
 -- ---------------------------------------------------------------------------
@@ -1204,6 +1204,7 @@ function Console.new(config)
         config = config or Config,
         lines = {},
         totalChars = 0,
+        seq = 0,
         dirty = false,
     }, Console)
 end
@@ -1216,6 +1217,7 @@ function Console:log(level, message)
     end
     self.lines[#self.lines + 1] = line
     self.totalChars = self.totalChars + #line + 1
+    self.seq = self.seq + 1
 
     local maxLines = self.config.maxConsoleLines or Config.maxConsoleLines
     while #self.lines > maxLines or (self.totalChars > maxChars and #self.lines > 1) do
@@ -1246,6 +1248,7 @@ end
 function Console:clear()
     self.lines = {}
     self.totalChars = 0
+    self.seq = 0
     self.dirty = true
 end
 
@@ -2386,10 +2389,10 @@ function Export:save(filename, content)
 end
 
 -- ---------------------------------------------------------------------------
--- UI
+-- Built-in fallback UI (only used when Rayfield Gen2 cannot be loaded)
 -- ---------------------------------------------------------------------------
-local UI = {}
-UI.__index = UI
+local LegacyUI = {}
+LegacyUI.__index = LegacyUI
 
 local PALETTE = {
     bg = { 15, 17, 21 },
@@ -2506,7 +2509,7 @@ local function hookButton(btn, fn, console)
     btn.Activated:Connect(function()
         local ok, err = pcall(fn)
         if not ok and console then
-            console:error("UI action failed: " .. tostring(err))
+            console:error("LegacyUI action failed: " .. tostring(err))
         end
     end)
 end
@@ -2690,7 +2693,7 @@ local function createVirtualList(parent, config, console, onSelect)
     }
 end
 
-function UI.new(deps)
+function LegacyUI.new(deps)
     local self = setmetatable({
         deps = deps,
         config = deps.config,
@@ -2727,17 +2730,17 @@ function UI.new(deps)
             diffA = nil,
             diffB = nil,
         },
-    }, UI)
+    }, LegacyUI)
     self:build()
     return self
 end
 
-function UI:track(conn)
+function LegacyUI:track(conn)
     self.connections[#self.connections + 1] = conn
     return conn
 end
 
-function UI:makeDraggable(handle, target, mode)
+function LegacyUI:makeDraggable(handle, target, mode)
     local dragging = false
     local dragStart = nil
     local startPos = nil
@@ -2774,7 +2777,7 @@ function UI:makeDraggable(handle, target, mode)
     end))
 end
 
-function UI:build()
+function LegacyUI:build()
     local container = nil
     if Cap.gethui then
         local ok, hui = pcall(gethui)
@@ -3150,12 +3153,12 @@ function UI:build()
     self:refreshStatus()
 end
 
-function UI:styleToggle(btn, enabled)
+function LegacyUI:styleToggle(btn, enabled)
     btn.BackgroundColor3 = enabled and rgb("accent") or rgb("panel2")
     btn.TextColor3 = enabled and rgb("bg") or rgb("muted")
 end
 
-function UI:switchTab(index)
+function LegacyUI:switchTab(index)
     self.state.activeTab = index
     for i, frame in ipairs(self.tabFrames) do
         frame.Visible = i == index
@@ -3171,20 +3174,20 @@ function UI:switchTab(index)
     end
 end
 
-function UI:minimize()
+function LegacyUI:minimize()
     self.state.minimized = true
     self.window.Visible = false
     self.floatBtn.Visible = true
 end
 
-function UI:restoreWindow()
+function LegacyUI:restoreWindow()
     self.state.minimized = false
     self.state.hidden = false
     self.window.Visible = true
     self.floatBtn.Visible = false
 end
 
-function UI:toggleHidden()
+function LegacyUI:toggleHidden()
     if self.state.hidden then
         self.state.hidden = false
         if self.state.minimized then
@@ -3201,14 +3204,14 @@ function UI:toggleHidden()
     end
 end
 
-function UI:getSelected()
+function LegacyUI:getSelected()
     if not self.state.selectedId then
         return nil
     end
     return self.store:getById(self.state.selectedId)
 end
 
-function UI:selectCall(call)
+function LegacyUI:selectCall(call)
     self.state.selectedId = call.id
     self.list.setSelected(call.id)
     self.state.editorDirty = false
@@ -3220,7 +3223,7 @@ function UI:selectCall(call)
     self:refreshActionStates()
 end
 
-function UI:refreshActionStates()
+function LegacyUI:refreshActionStates()
     local call = self:getSelected()
     local canReplay = call ~= nil and call.direction ~= "IN"
     if self.widgets.replayBtn then
@@ -3233,7 +3236,7 @@ function UI:refreshActionStates()
     end
 end
 
-function UI:copy(text, label)
+function LegacyUI:copy(text, label)
     text = tostring(text or "")
     if Cap.clipboard then
         local ok, err = pcall(Cap.clipboard, text)
@@ -3246,7 +3249,7 @@ function UI:copy(text, label)
     self:showCopyFallback(text, label)
 end
 
-function UI:showCopyFallback(text, label)
+function LegacyUI:showCopyFallback(text, label)
     if self.copyModal then
         pcall(function()
             self.copyModal:Destroy()
@@ -3298,7 +3301,7 @@ function UI:showCopyFallback(text, label)
     end)
 end
 
-function UI:buildCodeTab(frame)
+function LegacyUI:buildCodeTab(frame)
     local actions = new("Frame", {
         Size = UDim2.new(1, 0, 0, 30),
         BackgroundTransparency = 1,
@@ -3466,7 +3469,7 @@ function UI:buildCodeTab(frame)
     self:refreshExecuteArm()
 end
 
-function UI:refreshExecuteArm()
+function LegacyUI:refreshExecuteArm()
     if not self.widgets.armBtn then
         return
     end
@@ -3481,7 +3484,7 @@ function UI:refreshExecuteArm()
     end
 end
 
-function UI:showExecuteConfirm(code)
+function LegacyUI:showExecuteConfirm(code)
     if self.executeModal then
         pcall(function()
             self.executeModal:Destroy()
@@ -3558,7 +3561,7 @@ function UI:showExecuteConfirm(code)
     end, self.console)
 end
 
-function UI:addRuleFromSelection(action, mode)
+function LegacyUI:addRuleFromSelection(action, mode)
     local call = self:getSelected()
     if not call then
         self.console:warn("No call selected.")
@@ -3575,7 +3578,7 @@ function UI:addRuleFromSelection(action, mode)
     end
 end
 
-function UI:buildOriginTab(frame)
+function LegacyUI:buildOriginTab(frame)
     local buttons = new("Frame", {
         Size = UDim2.new(1, 0, 0, 30),
         BackgroundTransparency = 1,
@@ -3658,7 +3661,7 @@ function UI:buildOriginTab(frame)
     stroke(self.widgets.traceback, "border", 1)
 end
 
-function UI:inspectOrigin(kind)
+function LegacyUI:inspectOrigin(kind)
     local call = self:getSelected()
     if not call then
         self.console:warn("No call selected.")
@@ -3681,7 +3684,7 @@ function UI:inspectOrigin(kind)
     end)
 end
 
-function UI:refreshOrigin()
+function LegacyUI:refreshOrigin()
     local call = self:getSelected()
     local labels = self.originLabels
     if not labels then
@@ -3707,7 +3710,7 @@ function UI:refreshOrigin()
     self.widgets.traceback.Text = origin.traceback or "No traceback captured."
 end
 
-function UI:buildDiffTab(frame)
+function LegacyUI:buildDiffTab(frame)
     local top = new("Frame", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1 }, frame)
     hlist(top, 4)
     local function btn(text, width, fn)
@@ -3788,7 +3791,7 @@ function UI:buildDiffTab(frame)
     padding(self.widgets.diffResults, 4)
 end
 
-function UI:setDiff(which)
+function LegacyUI:setDiff(which)
     local call = self:getSelected()
     if not call then
         self.console:warn("No call selected.")
@@ -3804,14 +3807,14 @@ function UI:setDiff(which)
     self:refreshDiffLabels()
 end
 
-function UI:refreshDiffLabels()
+function LegacyUI:refreshDiffLabels()
     local a = self.state.diffA and self.store:getById(self.state.diffA) or nil
     local b = self.state.diffB and self.store:getById(self.state.diffB) or nil
     self.widgets.diffALabel.Text = a and ("A: #" .. a.id .. " " .. a.remoteName) or "A: -"
     self.widgets.diffBLabel.Text = b and ("B: #" .. b.id .. " " .. b.remoteName) or "B: -"
 end
 
-function UI:clearDiff()
+function LegacyUI:clearDiff()
     self.state.diffA = nil
     self.state.diffB = nil
     self.widgets.diffABox.Text = ""
@@ -3824,7 +3827,7 @@ function UI:clearDiff()
     end
 end
 
-function UI:compareDiff()
+function LegacyUI:compareDiff()
     local a = self.state.diffA and self.store:getById(self.state.diffA) or nil
     local b = self.state.diffB and self.store:getById(self.state.diffB) or nil
     if not a or not b then
@@ -3864,7 +3867,7 @@ function UI:compareDiff()
     self.console:info(string.format("Diff #%d vs #%d: %d change(s).", a.id, b.id, #entries))
 end
 
-function UI:buildRulesTab(frame)
+function LegacyUI:buildRulesTab(frame)
     local top = new("Frame", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1 }, frame)
     hlist(top, 4)
     self.widgets.ruleValue = new("TextBox", baseBox({
@@ -3934,7 +3937,7 @@ function UI:buildRulesTab(frame)
     padding(self.widgets.rulesList, 4)
 end
 
-function UI:refreshRules()
+function LegacyUI:refreshRules()
     if not self.widgets.rulesList then
         return
     end
@@ -3975,7 +3978,7 @@ function UI:refreshRules()
     end
 end
 
-function UI:buildConsoleTab(frame)
+function LegacyUI:buildConsoleTab(frame)
     local top = new("Frame", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1 }, frame)
     hlist(top, 4)
     local function btn(text, width, fn)
@@ -4017,14 +4020,14 @@ function UI:buildConsoleTab(frame)
     padding(self.widgets.consoleBox, 6)
 end
 
-function UI:refreshConsole()
+function LegacyUI:refreshConsole()
     if self.widgets.consoleBox and self.console.dirty then
         self.widgets.consoleBox.Text = self.console:getText()
         self.console.dirty = false
     end
 end
 
-function UI:getFilteredCalls()
+function LegacyUI:getFilteredCalls()
     local search = Util.lower(self.state.searchText)
     local types = self.state.enabledTypes
     local out = {}
@@ -4039,7 +4042,7 @@ function UI:getFilteredCalls()
     return out
 end
 
-function UI:refreshList()
+function LegacyUI:refreshList()
     if self.state.selectedId and not self.store:getById(self.state.selectedId) then
         self.state.selectedId = nil
         if self.widgets.editor then
@@ -4056,7 +4059,7 @@ function UI:refreshList()
     self:refreshStatus()
 end
 
-function UI:refreshStatus()
+function LegacyUI:refreshStatus()
     local directCount = 0
     for _ in pairs(self.capture.directOk) do
         directCount = directCount + 1
@@ -4071,7 +4074,7 @@ function UI:refreshStatus()
         executorName, self.store:count(), tostring(self.state.selectedId or "-"), self.state.hotkey)
 end
 
-function UI:exportSession(format)
+function LegacyUI:exportSession(format)
     local calls = self:getFilteredCalls()
     local content, filename
     if format == "json" then
@@ -4090,7 +4093,7 @@ function UI:exportSession(format)
     end
 end
 
-function UI:destroy()
+function LegacyUI:destroy()
     for _, conn in ipairs(self.connections) do
         pcall(function()
             conn:Disconnect()
@@ -4115,6 +4118,1386 @@ function UI:destroy()
         end)
         self.gui = nil
     end
+end
+
+-- ---------------------------------------------------------------------------
+-- Rayfield Gen2 UI adapter
+-- ---------------------------------------------------------------------------
+local RayfieldUI = {}
+RayfieldUI.__index = RayfieldUI
+
+local RF_PALETTE = {
+    bg = { 18, 20, 26 },
+    panel = { 24, 27, 35 },
+    panel2 = { 31, 35, 45 },
+    border = { 48, 54, 68 },
+    text = { 232, 235, 242 },
+    muted = { 146, 154, 174 },
+    accent = { 32, 201, 144 },
+    re = { 245, 197, 66 },
+    rf = { 176, 124, 255 },
+    be = { 79, 163, 255 },
+    bf = { 57, 208, 216 },
+    incoming = { 74, 222, 128 },
+    danger = { 255, 92, 92 },
+    warn = { 255, 176, 32 },
+    ok = { 74, 222, 128 },
+}
+
+local function rfRgb(name)
+    local c = RF_PALETTE[name] or RF_PALETTE.text
+    return Color3.fromRGB(c[1], c[2], c[3])
+end
+
+local function rfNew(class, props, parent)
+    local inst = Instance.new(class)
+    for k, v in pairs(props or {}) do
+        pcall(function()
+            inst[k] = v
+        end)
+    end
+    if parent then
+        pcall(function()
+            inst.Parent = parent
+        end)
+    end
+    return inst
+end
+
+local function rfCorner(parent, radius)
+    rfNew("UICorner", { CornerRadius = UDim.new(0, radius or 6) }, parent)
+end
+
+local function rfStroke(parent, colorName, thickness)
+    return rfNew("UIStroke", {
+        Color = rfRgb(colorName or "border"),
+        Thickness = thickness or 1,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    }, parent)
+end
+
+local function rfPadding(parent, px)
+    rfNew("UIPadding", {
+        PaddingTop = UDim.new(0, px),
+        PaddingBottom = UDim.new(0, px),
+        PaddingLeft = UDim.new(0, px),
+        PaddingRight = UDim.new(0, px),
+    }, parent)
+end
+
+local function rfVList(parent, gap)
+    rfNew("UIListLayout", {
+        FillDirection = Enum.FillDirection.Vertical,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, gap or 4),
+    }, parent)
+end
+
+local function rfLabelProps(props)
+    props = props or {}
+    props.BackgroundTransparency = 1
+    props.Font = Enum.Font.Code
+    props.TextColor3 = props.TextColor3 or rfRgb("text")
+    props.TextSize = props.TextSize or 13
+    props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
+    props.TextYAlignment = props.TextYAlignment or Enum.TextYAlignment.Center
+    return props
+end
+
+local function rfButtonProps(props)
+    props = props or {}
+    props.BackgroundColor3 = props.BackgroundColor3 or rfRgb("panel2")
+    props.TextColor3 = props.TextColor3 or rfRgb("text")
+    props.Font = Enum.Font.Code
+    props.TextSize = props.TextSize or 12
+    props.BorderSizePixel = 0
+    props.AutoButtonColor = false
+    return props
+end
+
+local function rfBoxProps(props)
+    props = props or {}
+    props.BackgroundColor3 = props.BackgroundColor3 or rfRgb("bg")
+    props.TextColor3 = props.TextColor3 or rfRgb("text")
+    props.PlaceholderColor3 = rfRgb("muted")
+    props.Font = Enum.Font.Code
+    props.TextSize = props.TextSize or 13
+    props.BorderSizePixel = 0
+    props.ClearTextOnFocus = false
+    props.TextXAlignment = Enum.TextXAlignment.Left
+    return props
+end
+
+local function rfHookButton(btn, fn, console)
+    btn.Activated:Connect(function()
+        local ok, err = pcall(fn)
+        if not ok and console then
+            console:error("UI action failed: " .. tostring(err))
+        end
+    end)
+end
+
+-- Rayfield orders tab elements by LayoutOrder = index * 10 (Tab:_register). A raw holder
+-- inserted mid-build must take the next free slot, otherwise later elements sort above it.
+local function rfTabHolder(tab, height)
+    local page = tab.tabPage
+    if not page then
+        error("Rayfield tab page unavailable")
+    end
+    local order = 1000
+    pcall(function()
+        order = (#tab.elements * 10) + 5
+    end)
+    return rfNew("Frame", {
+        Size = UDim2.new(1, 0, 0, height),
+        BackgroundTransparency = 1,
+        LayoutOrder = order,
+    }, page)
+end
+
+local function rfBadgeFor(call)
+    if call.direction == "IN" then
+        return "IN", "incoming"
+    end
+    if call.class == "RemoteEvent" then
+        return "RE", "re"
+    elseif call.class == "RemoteFunction" then
+        return "RF", "rf"
+    elseif call.class == "BindableEvent" then
+        return "BE", "be"
+    elseif call.class == "BindableFunction" then
+        return "BF", "bf"
+    end
+    return "??", "muted"
+end
+
+local function rfLoadRayfield(console)
+    if genv.USS_RAYFIELD and type(genv.USS_RAYFIELD) == "table" and type(genv.USS_RAYFIELD.CreateWindow) == "function" then
+        return genv.USS_RAYFIELD
+    end
+    local loader = Cap.loader
+    if not loader then
+        return nil, "loadstring/load unavailable; cannot load Rayfield Gen2."
+    end
+    local sources = {}
+    if type(genv.USS_RAYFIELD_URL) == "string" and genv.USS_RAYFIELD_URL ~= "" then
+        sources[#sources + 1] = genv.USS_RAYFIELD_URL
+    end
+    sources[#sources + 1] = "https://sirius.menu/rayfield-gen2"
+    sources[#sources + 1] = "https://github.com/SiriusSoftwareLtd/rayfield-gen2/releases/download/1.2.7/bundled.luau"
+
+    local lastErr = "no source attempted"
+    for _, url in ipairs(sources) do
+        local okHttp, source = pcall(function()
+            return game:HttpGet(url)
+        end)
+        if okHttp and type(source) == "string" and #source > 0 then
+            local okLoad, lib = pcall(loader, source, "RayfieldGen2")
+            if okLoad and type(lib) == "table" and type(lib.CreateWindow) == "function" then
+                genv.USS_RAYFIELD = lib
+                if console then
+                    console:info("Rayfield Gen2 loaded from " .. url)
+                end
+                return lib
+            end
+            lastErr = "loadstring failed for " .. url .. ": " .. tostring(lib)
+        else
+            lastErr = "HttpGet failed for " .. url .. ": " .. tostring(source)
+        end
+    end
+    return nil, lastErr
+end
+
+local function rfCreateCallList(parent, config, console, onSelect)
+    local rowHeight = config.rowHeight or Config.rowHeight
+    local scroll = rfNew("ScrollingFrame", {
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 6,
+        ScrollBarImageColor3 = rfRgb("border"),
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+    }, parent)
+
+    local items = {}
+    local pool = {}
+    local selectedId = nil
+    local groupByOpcode = true
+
+    local function makeRow()
+        local row = rfNew("TextButton", {
+            Size = UDim2.new(1, -8, 0, rowHeight - 2),
+            Position = UDim2.new(0, 4, 0, 0),
+            BackgroundColor3 = rfRgb("panel"),
+            BorderSizePixel = 0,
+            Text = "",
+            AutoButtonColor = false,
+        }, scroll)
+        rfCorner(row, 4)
+        local rowStroke = rfStroke(row, "border", 1)
+        local badge = rfNew("TextLabel", {
+            Size = UDim2.new(0, 34, 0, 20),
+            Position = UDim2.new(0, 6, 0, 4),
+            BackgroundColor3 = rfRgb("re"),
+            TextColor3 = rfRgb("bg"),
+            Font = Enum.Font.Code,
+            TextSize = 12,
+            Text = "RE",
+            BorderSizePixel = 0,
+        }, row)
+        rfCorner(badge, 3)
+        local nameLabel = rfNew("TextLabel", rfLabelProps({
+            Size = UDim2.new(1, -120, 0, 18),
+            Position = UDim2.new(0, 46, 0, 3),
+            TextSize = 14,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            Text = "remote",
+        }), row)
+        local subLabel = rfNew("TextLabel", rfLabelProps({
+            Size = UDim2.new(1, -120, 0, 14),
+            Position = UDim2.new(0, 46, 0, 22),
+            TextSize = 11,
+            TextColor3 = rfRgb("muted"),
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            Text = "",
+        }), row)
+        local countLabel = rfNew("TextLabel", rfLabelProps({
+            Size = UDim2.new(0, 50, 0, 18),
+            Position = UDim2.new(1, -56, 0, 4),
+            TextSize = 13,
+            TextColor3 = rfRgb("accent"),
+            TextXAlignment = Enum.TextXAlignment.Right,
+            Text = "",
+        }), row)
+        local timeLabel = rfNew("TextLabel", rfLabelProps({
+            Size = UDim2.new(0, 50, 0, 14),
+            Position = UDim2.new(1, -56, 0, 22),
+            TextSize = 10,
+            TextColor3 = rfRgb("muted"),
+            TextXAlignment = Enum.TextXAlignment.Right,
+            Text = "",
+        }), row)
+        row.Activated:Connect(function()
+            if row._item then
+                local ok, err = pcall(onSelect, row._item)
+                if not ok then
+                    console:error("select failed: " .. tostring(err))
+                end
+            end
+        end)
+        row._badge = badge
+        row._name = nameLabel
+        row._sub = subLabel
+        row._count = countLabel
+        row._time = timeLabel
+        row._stroke = rowStroke
+        return row
+    end
+
+    local function updateRow(row, item)
+        row._item = item
+        local badgeText, badgeColor = rfBadgeFor(item)
+        row._badge.Text = badgeText
+        row._badge.BackgroundColor3 = rfRgb(badgeColor)
+        local displayName = item.remoteName or "?"
+        if groupByOpcode and item.opcode and item.opcode ~= "" then
+            displayName = displayName .. " [" .. item.opcode .. "]"
+        end
+        row._name.Text = displayName
+        row._name.TextColor3 = item.blocked and rfRgb("danger") or rfRgb("text")
+        local sub = item.method or ""
+        if item.origin and item.origin.scriptName then
+            sub = sub .. "  @ " .. item.origin.scriptName
+        end
+        if item.direction == "IN" then
+            sub = "SERVER -> CLIENT  " .. sub
+        end
+        row._sub.Text = sub
+        row._count.Text = (item.count or 1) > 1 and ("x" .. tostring(item.count)) or ""
+        row._time.Text = Util.timeText(item.lastTime or item.time)
+        row.BackgroundColor3 = (selectedId == item.id) and rfRgb("panel2") or rfRgb("panel")
+        row._stroke.Color = (selectedId == item.id) and rfRgb("accent") or rfRgb("border")
+    end
+
+    local function render()
+        local height = scroll.AbsoluteSize.Y
+        if height <= 0 then
+            return
+        end
+        local visibleCount = math.ceil(height / rowHeight) + 4
+        local first = math.floor(scroll.CanvasPosition.Y / rowHeight) + 1
+        if first < 1 then
+            first = 1
+        end
+        local last = math.min(#items, first + visibleCount - 1)
+        for _, row in ipairs(pool) do
+            row.Visible = false
+        end
+        for i = first, last do
+            local slot = i - first + 1
+            local row = pool[slot]
+            if not row then
+                row = makeRow()
+                pool[slot] = row
+            end
+            row.Position = UDim2.new(0, 4, 0, (i - 1) * rowHeight)
+            row.Visible = true
+            updateRow(row, items[i])
+        end
+    end
+
+    scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(render)
+    scroll:GetPropertyChangedSignal("AbsoluteSize"):Connect(render)
+
+    return {
+        frame = scroll,
+        setItems = function(newItems, newSelectedId, newGroup)
+            items = newItems or {}
+            selectedId = newSelectedId
+            groupByOpcode = newGroup and true or false
+            scroll.CanvasSize = UDim2.new(0, 0, 0, #items * rowHeight)
+            render()
+        end,
+        setSelected = function(id)
+            selectedId = id
+            render()
+        end,
+        refresh = render,
+    }
+end
+
+function RayfieldUI.new(deps)
+    local self = setmetatable({
+        deps = deps,
+        config = deps.config,
+        console = deps.console,
+        store = deps.store,
+        rules = deps.rules,
+        capture = deps.capture,
+        replay = deps.replay,
+        export = deps.export,
+        serializer = deps.serializer,
+        envInspector = deps.envInspector,
+        services = deps.services,
+        connections = {},
+        widgets = {},
+        state = {
+            selectedId = nil,
+            editorDirty = false,
+            updatingEditor = false,
+            searchText = "",
+            enabledTypes = {
+                RemoteEvent = true,
+                RemoteFunction = true,
+                BindableEvent = true,
+                BindableFunction = true,
+                IN = true,
+            },
+            groupByOpcode = deps.config.groupByOpcode,
+            diffA = nil,
+            diffB = nil,
+        },
+    }, RayfieldUI)
+
+    local rayfield, loadErr = rfLoadRayfield(self.console)
+    if not rayfield then
+        error(loadErr or "Rayfield Gen2 unavailable")
+    end
+    pcall(function()
+        if genv.RAYFIELD_ANALYTICS == nil then
+            genv.RAYFIELD_ANALYTICS = false
+        end
+    end)
+
+    self.window = rayfield:CreateWindow({
+        name = "Ultra Simple Spy",
+        subtitle = "Advanced Remote & Execution Inspector v" .. VERSION,
+        theme = "default",
+        sidebarLayout = true,
+        configuration = {
+            autoSave = false,
+            autoLoad = false,
+            fileName = "UltraSimpleSpy",
+        },
+    })
+
+    local okBuild, buildErr = pcall(function()
+        self:build()
+    end)
+    if not okBuild then
+        pcall(function()
+            self.window:Unload()
+        end)
+        error(buildErr)
+    end
+    pcall(function()
+        self.window:Show()
+    end)
+    return self
+end
+
+function RayfieldUI:track(conn)
+    self.connections[#self.connections + 1] = conn
+    return conn
+end
+
+function RayfieldUI:build()
+    local window = self.window
+    window:CreateSection({ name = "Inspect" })
+    self.callsTab = window:CreateTab({ name = "Calls" })
+    self.payloadTab = window:CreateTab({ name = "Payload" })
+    self.originTab = window:CreateTab({ name = "Origin" })
+    self.diffTab = window:CreateTab({ name = "Diff" })
+    window:CreateSection({ name = "Control" })
+    self.rulesTab = window:CreateTab({ name = "Rules" })
+    self.consoleTab = window:CreateTab({ name = "Console" })
+    self.settingsTab = window:CreateTab({ name = "Settings" })
+
+    self:buildCallsTab(self.callsTab)
+    self:buildPayloadTab(self.payloadTab)
+    self:buildOriginTab(self.originTab)
+    self:buildDiffTab(self.diffTab)
+    self:buildRulesTab(self.rulesTab)
+    self:buildConsoleTab(self.consoleTab)
+    self:buildSettingsTab(self.settingsTab)
+
+    self:refreshStatus()
+    self:refreshList()
+    self:refreshRules()
+    self:refreshConsole()
+    self:refreshOrigin()
+    self:refreshExecuteArm()
+end
+
+function RayfieldUI:buildCallsTab(tab)
+    tab:CreateSection({ name = "Filters" })
+    self.widgets.searchInput = tab:CreateInput({
+        name = "Search",
+        placeholder = "remote / path / args / script",
+        callback = function(value)
+            self.state.searchText = value
+            self:refreshList()
+        end,
+    })
+    pcall(function()
+        self:track(self.widgets.searchInput.input:GetPropertyChangedSignal("Text"):Connect(function()
+            self.state.searchText = self.widgets.searchInput.input.Text
+            self:refreshList()
+        end))
+    end)
+
+    self.widgets.typeDropdown = tab:CreateDropdown({
+        name = "Types",
+        multiSelect = true,
+        options = { "RemoteEvent", "RemoteFunction", "BindableEvent", "BindableFunction", "Incoming" },
+        value = { "RemoteEvent", "RemoteFunction", "BindableEvent", "BindableFunction", "Incoming" },
+        callback = function(value)
+            local selected = {}
+            if type(value) == "table" then
+                for _, v in ipairs(value) do
+                    selected[v] = true
+                end
+            elseif type(value) == "string" then
+                selected[value] = true
+            end
+            self.state.enabledTypes = {
+                RemoteEvent = selected.RemoteEvent or false,
+                RemoteFunction = selected.RemoteFunction or false,
+                BindableEvent = selected.BindableEvent or false,
+                BindableFunction = selected.BindableFunction or false,
+                IN = selected.Incoming or false,
+            }
+            self:refreshList()
+        end,
+    })
+
+    self.widgets.incomingToggle = tab:CreateToggle({
+        name = "Incoming capture",
+        value = self.capture.captureIncoming,
+        callback = function(value)
+            self.capture:setIncoming(value)
+        end,
+    })
+    self.widgets.antiSpamToggle = tab:CreateToggle({
+        name = "Anti-spam",
+        value = self.store.antiSpam,
+        callback = function(value)
+            self.store.antiSpam = value
+        end,
+    })
+    self.widgets.groupToggle = tab:CreateToggle({
+        name = "Group by opcode",
+        value = self.state.groupByOpcode,
+        callback = function(value)
+            self.state.groupByOpcode = value
+            self:refreshList()
+        end,
+    })
+    self.widgets.pauseToggle = tab:CreateToggle({
+        name = "Pause capture",
+        value = self.capture.paused,
+        callback = function(value)
+            self.capture.paused = value
+            self.console:info(value and "Capture paused." or "Capture resumed.")
+        end,
+    })
+
+    tab:CreateSection({ name = "Actions" })
+    local row = tab:CreateGroup({ direction = "row" })
+    row:CreateButton({
+        name = "Clear",
+        callback = function()
+            self.store:clear()
+            self.state.selectedId = nil
+            self:refreshList()
+            self:refreshOrigin()
+            self.console:info("Call history cleared.")
+        end,
+    })
+    row:CreateButton({
+        name = "TXT",
+        callback = function()
+            self:exportSession("txt")
+        end,
+    })
+    row:CreateButton({
+        name = "JSON",
+        callback = function()
+            self:exportSession("json")
+        end,
+    })
+    row:CreateButton({
+        name = "STOP ALL",
+        callback = function()
+            self.replay:stopAll()
+        end,
+    })
+
+    self.widgets.callsStat = tab:CreateStat({ name = "Captured", value = 0 })
+    self.widgets.statusText = tab:CreateText({ name = "Hook status", text = "initializing..." })
+
+    tab:CreateSection({ name = "Call list" })
+    local listHolder = rfTabHolder(tab, 340)
+    self.list = rfCreateCallList(listHolder, self.config, self.console, function(call)
+        self:selectCall(call)
+    end)
+end
+
+function RayfieldUI:buildPayloadTab(tab)
+    tab:CreateSection({ name = "Quick actions" })
+    local row = tab:CreateGroup({ direction = "row" })
+    row:CreateButton({
+        name = "Copy Code",
+        callback = function()
+            self:copy(self.widgets.editor.Text, "Code")
+        end,
+    })
+    row:CreateButton({
+        name = "Copy Path",
+        callback = function()
+            local call = self:getSelected()
+            if call then
+                self:copy(call.remotePath, "Remote path")
+            else
+                self.console:warn("No call selected.")
+            end
+        end,
+    })
+    row:CreateButton({
+        name = "Copy Args",
+        callback = function()
+            local call = self:getSelected()
+            if call then
+                self:copy(call.argsText, "Args table")
+            else
+                self.console:warn("No call selected.")
+            end
+        end,
+    })
+    row:CreateButton({
+        name = "Replay",
+        callback = function()
+            local call = self:getSelected()
+            if call then
+                local ok, err = self.replay:replayCall(call, 1, 0)
+                if not ok then
+                    self.console:warn(tostring(err))
+                end
+            else
+                self.console:warn("No call selected.")
+            end
+        end,
+    })
+    row:CreateButton({
+        name = "Ign Name",
+        callback = function()
+            self:addRuleFromSelection("ignore", "name")
+        end,
+    })
+    row:CreateButton({
+        name = "Ign Path",
+        callback = function()
+            self:addRuleFromSelection("ignore", "path")
+        end,
+    })
+    row:CreateButton({
+        name = "Blk Name",
+        callback = function()
+            self:addRuleFromSelection("block", "name")
+        end,
+    })
+    row:CreateButton({
+        name = "Blk Path",
+        callback = function()
+            self:addRuleFromSelection("block", "path")
+        end,
+    })
+
+    tab:CreateSection({ name = "Payload editor" })
+    local editorHolder = rfTabHolder(tab, 260)
+    self.widgets.editor = rfNew("TextBox", rfBoxProps({
+        Size = UDim2.new(1, 0, 1, 0),
+        Text = "-- Select a call to inspect its payload.",
+        MultiLine = true,
+        TextWrapped = true,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        TextSize = 14,
+        TextEditable = true,
+    }), editorHolder)
+    rfCorner(self.widgets.editor, 6)
+    rfStroke(self.widgets.editor, "border", 1)
+    rfPadding(self.widgets.editor, 6)
+    self:track(self.widgets.editor:GetPropertyChangedSignal("Text"):Connect(function()
+        if not self.state.updatingEditor then
+            self.state.editorDirty = true
+        end
+    end))
+
+    tab:CreateSection({ name = "Replay" })
+    self.widgets.loopCountInput = tab:CreateInput({
+        name = "Loop count",
+        numeric = true,
+        value = tostring(self.config.defaultLoopCount or Config.defaultLoopCount),
+        placeholder = "1-100",
+    })
+    self.widgets.loopDelayInput = tab:CreateInput({
+        name = "Loop delay (s)",
+        numeric = true,
+        value = tostring(self.config.defaultLoopDelay or Config.defaultLoopDelay),
+        placeholder = "0.05-60",
+    })
+    local replayRow = tab:CreateGroup({ direction = "row" })
+    replayRow:CreateButton({
+        name = "Loop",
+        callback = function()
+            local call = self:getSelected()
+            if not call then
+                self.console:warn("No call selected.")
+                return
+            end
+            local n = tonumber(self.widgets.loopCountInput.value)
+            local delay = tonumber(self.widgets.loopDelayInput.value)
+            if not n or not delay then
+                self.console:warn("Loop count and delay must be numbers.")
+                return
+            end
+            local ok, err = self.replay:replayCall(call, n, delay)
+            if not ok then
+                self.console:warn(tostring(err))
+            end
+        end,
+    })
+    replayRow:CreateButton({
+        name = "STOP ALL",
+        callback = function()
+            self.replay:stopAll()
+        end,
+    })
+    replayRow:CreateButton({
+        name = "Reset",
+        callback = function()
+            local call = self:getSelected()
+            if call then
+                self.state.updatingEditor = true
+                self.widgets.editor.Text = self.serializer:snippet(call)
+                self.state.updatingEditor = false
+                self.state.editorDirty = false
+            end
+        end,
+    })
+
+    self.widgets.armToggle = tab:CreateToggle({
+        name = "Arm Exec",
+        value = false,
+        callback = function(value)
+            self.replay:setEditorArmed(value)
+            self:refreshExecuteArm()
+        end,
+    })
+    self.widgets.execButton = tab:CreateButton({
+        name = "Execute",
+        callback = function()
+            if not self.replay.editorArmed then
+                self.console:warn("Editor execution is disarmed. Toggle 'Arm Exec' first.")
+                return
+            end
+            self:showExecuteConfirm(self.widgets.editor.Text)
+        end,
+    })
+end
+
+function RayfieldUI:buildOriginTab(tab)
+    tab:CreateSection({ name = "Remote" })
+    self.widgets.originRemote = tab:CreateText({ name = "Remote", text = "-" })
+    self.widgets.originPath = tab:CreateText({ name = "Path", text = "-" })
+    self.widgets.originDirection = tab:CreateText({ name = "Direction", text = "-" })
+    self.widgets.originOpcode = tab:CreateText({ name = "Opcode", text = "-" })
+    self.widgets.originTime = tab:CreateText({ name = "Time", text = "-" })
+    tab:CreateSection({ name = "Caller" })
+    self.widgets.originScript = tab:CreateText({ name = "Origin script", text = "-" })
+    self.widgets.originSource = tab:CreateText({ name = "Source", text = "-" })
+    self.widgets.tracebackConsole = tab:CreateConsole({
+        name = "Traceback",
+        text = "",
+        height = 150,
+        follow = false,
+        maxLines = 300,
+    })
+    tab:CreateSection({ name = "Inspect" })
+    local row = tab:CreateGroup({ direction = "row" })
+    row:CreateButton({
+        name = "Copy Script",
+        callback = function()
+            local call = self:getSelected()
+            if call and call.origin and call.origin.scriptPath then
+                self:copy(call.origin.scriptPath, "Origin script path")
+            else
+                self.console:warn("No origin script path captured.")
+            end
+        end,
+    })
+    row:CreateButton({
+        name = "Decompile",
+        callback = function()
+            self:inspectOrigin("decompile")
+        end,
+    })
+    row:CreateButton({
+        name = "getsenv",
+        callback = function()
+            self:inspectOrigin("getsenv")
+        end,
+    })
+    row:CreateButton({
+        name = "getupvalues",
+        callback = function()
+            self:inspectOrigin("getupvalues")
+        end,
+    })
+    row:CreateButton({
+        name = "getconstants",
+        callback = function()
+            self:inspectOrigin("getconstants")
+        end,
+    })
+end
+
+function RayfieldUI:buildDiffTab(tab)
+    tab:CreateSection({ name = "Compare" })
+    local row = tab:CreateGroup({ direction = "row" })
+    row:CreateButton({
+        name = "Set A",
+        callback = function()
+            self:setDiff("A")
+        end,
+    })
+    row:CreateButton({
+        name = "Set B",
+        callback = function()
+            self:setDiff("B")
+        end,
+    })
+    row:CreateButton({
+        name = "Compare",
+        callback = function()
+            self:compareDiff()
+        end,
+    })
+    row:CreateButton({
+        name = "Clear",
+        callback = function()
+            self:clearDiff()
+        end,
+    })
+    self.widgets.diffAText = tab:CreateText({ name = "Call A", text = "-" })
+    self.widgets.diffBText = tab:CreateText({ name = "Call B", text = "-" })
+    self.widgets.diffAConsole = tab:CreateConsole({ name = "Args A", text = "", height = 150, follow = false, maxLines = 600 })
+    self.widgets.diffBConsole = tab:CreateConsole({ name = "Args B", text = "", height = 150, follow = false, maxLines = 600 })
+    tab:CreateSection({ name = "Changes" })
+    local holder = rfTabHolder(tab, 240)
+    self.widgets.diffResults = rfNew("ScrollingFrame", {
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 6,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    }, holder)
+    rfVList(self.widgets.diffResults, 4)
+    rfPadding(self.widgets.diffResults, 4)
+end
+
+function RayfieldUI:buildRulesTab(tab)
+    tab:CreateSection({ name = "Add rule" })
+    self.widgets.ruleValueInput = tab:CreateInput({
+        name = "Value",
+        placeholder = "empty = selected call",
+    })
+    local row = tab:CreateGroup({ direction = "row" })
+    local function addFromInput(action, mode)
+        local value = self.widgets.ruleValueInput.value
+        if value == "" then
+            local call = self:getSelected()
+            if not call then
+                self.console:warn("Enter a value or select a call.")
+                return
+            end
+            value = mode == "name" and call.remoteName or call.remotePath
+        end
+        if self.rules:add(action, mode, value) then
+            self.console:info(string.format("%s %s added: %s", action, mode, value))
+            self:refreshRules()
+        end
+    end
+    row:CreateButton({ name = "Ign Name", callback = function() addFromInput("ignore", "name") end })
+    row:CreateButton({ name = "Ign Path", callback = function() addFromInput("ignore", "path") end })
+    row:CreateButton({ name = "Blk Name", callback = function() addFromInput("block", "name") end })
+    row:CreateButton({ name = "Blk Path", callback = function() addFromInput("block", "path") end })
+    row:CreateButton({
+        name = "Clear All",
+        callback = function()
+            self.rules:clear()
+            self.console:info("All ignore/block rules cleared.")
+            self:refreshRules()
+        end,
+    })
+    tab:CreateSection({ name = "Active rules" })
+    self.widgets.rulesHeader = tab:CreateText({ name = "Active rules", text = "0" })
+    local holder = rfTabHolder(tab, 280)
+    self.widgets.rulesList = rfNew("ScrollingFrame", {
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 6,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    }, holder)
+    rfVList(self.widgets.rulesList, 4)
+    rfPadding(self.widgets.rulesList, 4)
+end
+
+function RayfieldUI:buildConsoleTab(tab)
+    tab:CreateSection({ name = "Output" })
+    local row = tab:CreateGroup({ direction = "row" })
+    row:CreateButton({
+        name = "Copy",
+        callback = function()
+            self:copy(self.console:getText(), "Console")
+        end,
+    })
+    row:CreateButton({
+        name = "Clear",
+        callback = function()
+            self.console:clear()
+            self:refreshConsole()
+        end,
+    })
+    row:CreateButton({
+        name = "Export",
+        callback = function()
+            local content = self.console:getText()
+            local filename = "console_" .. Util.fileTime() .. ".txt"
+            local ok, result = self.export:save(filename, content)
+            if ok then
+                self.console:info("Console exported to " .. result)
+            else
+                self.console:warn(tostring(result))
+                self:copyFallback(content, "Console export")
+            end
+        end,
+    })
+    self.widgets.consoleElement = tab:CreateConsole({
+        name = "Console",
+        text = "",
+        height = 340,
+        follow = true,
+        maxLines = self.config.maxConsoleLines or Config.maxConsoleLines,
+    })
+end
+
+function RayfieldUI:buildSettingsTab(tab)
+    tab:CreateSection({ name = "Interface" })
+    self.widgets.themeDropdown = tab:CreateDropdown({
+        name = "Theme",
+        options = { "default", "cobalt", "amethyst", "ember", "frost", "rose" },
+        value = "default",
+        callback = function(value)
+            pcall(function()
+                self.window:ChangeTheme(value)
+            end)
+        end,
+    })
+    tab:CreateText({
+        name = "Menu keybind",
+        text = "Use the Rayfield Settings gear (top-right) to change the menu toggle key. Close/minimise actions are built into the Rayfield title bar.",
+    })
+    tab:CreateSection({ name = "Session" })
+    local row = tab:CreateGroup({ direction = "row" })
+    row:CreateButton({
+        name = "Uninject",
+        callback = function()
+            self.window:Popup({
+                title = "Uninject Ultra Simple Spy?",
+                content = "This restores hooks, disconnects listeners, stops loops and destroys the UI.",
+                options = {
+                    { text = "Cancel" },
+                    {
+                        text = "Uninject",
+                        style = "danger",
+                        callback = function()
+                            self.deps.restore()
+                        end,
+                    },
+                },
+            })
+        end,
+    })
+    row:CreateButton({
+        name = "Copy loader",
+        callback = function()
+            self:copy('loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/3d7e97d8-vvv/roblox/ultra_simple_spy.lua"))()', "Loader")
+        end,
+    })
+    self.widgets.clipboardConsole = tab:CreateConsole({
+        name = "Clipboard fallback",
+        text = "",
+        height = 180,
+        follow = false,
+        maxLines = 3000,
+    })
+    tab:CreateText({
+        name = "About",
+        text = "Ultra Simple Spy v" .. VERSION .. " | Rayfield Gen2 | executor: " .. executorName,
+    })
+end
+
+function RayfieldUI:getSelected()
+    if not self.state.selectedId then
+        return nil
+    end
+    return self.store:getById(self.state.selectedId)
+end
+
+function RayfieldUI:selectCall(call)
+    self.state.selectedId = call.id
+    self.list.setSelected(call.id)
+    self.state.editorDirty = false
+    self.state.updatingEditor = true
+    self.widgets.editor.Text = self.serializer:snippet(call)
+    self.state.updatingEditor = false
+    self:refreshOrigin()
+    self:refreshDiffLabels()
+    self:refreshExecuteArm()
+    pcall(function()
+        self.window:Navigate(self.payloadTab)
+    end)
+end
+
+function RayfieldUI:refreshExecuteArm()
+    if not self.widgets.execButton then
+        return
+    end
+    local armed = self.replay.editorArmed
+    pcall(function()
+        if armed then
+            self.widgets.execButton:Unlock()
+        else
+            self.widgets.execButton:Lock("Arm Exec first")
+        end
+    end)
+end
+
+function RayfieldUI:copy(text, label)
+    text = tostring(text or "")
+    if Cap.clipboard then
+        local ok, err = pcall(Cap.clipboard, text)
+        if ok then
+            self.console:info(label .. " copied to clipboard.")
+            pcall(function()
+                self.window:Toast({ title = label .. " copied", duration = 2 })
+            end)
+            return
+        end
+        self.console:warn("Clipboard failed: " .. tostring(err))
+    end
+    self:copyFallback(text, label)
+end
+
+function RayfieldUI:copyFallback(text, label)
+    if self.widgets.clipboardConsole then
+        self.widgets.clipboardConsole:Set(text)
+    end
+    pcall(function()
+        self.window:Navigate(self.settingsTab)
+        self.window:Notify({
+            title = "Clipboard unavailable",
+            content = label .. " placed in Settings > Clipboard fallback. Select and copy manually.",
+            duration = 5,
+        })
+    end)
+end
+
+function RayfieldUI:showExecuteConfirm(code)
+    local risks = self.replay:scanPayloadRisk(code)
+    local riskText = #risks > 0 and ("Sensitive APIs detected: " .. table.concat(risks, ", ")) or "No known sensitive API names detected (heuristic only)."
+    local preview = code
+    if #preview > 1200 then
+        preview = preview:sub(1, 1200) .. "\n-- [preview truncated]"
+    end
+    pcall(function()
+        self.window:Popup({
+            title = "Execute payload?",
+            content = "WARNING: Execute runs arbitrary Luau in the executor environment. Only run trusted payloads.\n\n" .. riskText .. "\n\n" .. preview,
+            options = {
+                { text = "Cancel" },
+                {
+                    text = "Run once",
+                    style = "danger",
+                    callback = function()
+                        self.replay:executeEditor(code)
+                        pcall(function()
+                            self.window:Navigate(self.consoleTab)
+                        end)
+                    end,
+                },
+            },
+        })
+    end)
+end
+
+function RayfieldUI:addRuleFromSelection(action, mode)
+    local call = self:getSelected()
+    if not call then
+        self.console:warn("No call selected.")
+        return
+    end
+    if action == "block" and call.direction == "IN" then
+        self.console:warn("Incoming Server -> Client traffic cannot be blocked from the client.")
+        return
+    end
+    local value = mode == "name" and call.remoteName or call.remotePath
+    if self.rules:add(action, mode, value) then
+        self.console:info(string.format("%s %s added: %s", action, mode, value))
+        self:refreshRules()
+    end
+end
+
+function RayfieldUI:inspectOrigin(kind)
+    local call = self:getSelected()
+    if not call then
+        self.console:warn("No call selected.")
+        return
+    end
+    local scriptInstance = call.origin and call.origin.script or nil
+    task.spawn(function()
+        local ok, result
+        if kind == "decompile" then
+            ok, result = self.envInspector:decompile(scriptInstance)
+        else
+            ok, result = self.envInspector:dump(scriptInstance, kind)
+        end
+        if ok then
+            self.console:info(kind .. " result for " .. tostring(call.origin and call.origin.scriptPath or "?") .. ":\n" .. result)
+        else
+            self.console:warn(tostring(result))
+        end
+        pcall(function()
+            self.window:Navigate(self.consoleTab)
+        end)
+    end)
+end
+
+function RayfieldUI:refreshOrigin()
+    local call = self:getSelected()
+    local w = self.widgets
+    if not w.originRemote then
+        return
+    end
+    if not call then
+        w.originRemote:Set("no call selected")
+        w.originPath:Set("-")
+        w.originDirection:Set("-")
+        w.originOpcode:Set("-")
+        w.originTime:Set("-")
+        w.originScript:Set("-")
+        w.originSource:Set("-")
+        w.tracebackConsole:Set("")
+        return
+    end
+    w.originRemote:Set(tostring(call.remoteName) .. " (" .. tostring(call.class) .. ")")
+    w.originPath:Set(tostring(call.remotePath))
+    w.originDirection:Set(tostring(call.direction) .. "  Method: " .. tostring(call.method) .. "  Blocked: " .. tostring(call.blocked or false))
+    w.originOpcode:Set(tostring(call.opcode or ""))
+    w.originTime:Set(Util.timeText(call.time) .. "  Count: x" .. tostring(call.count or 1))
+    local origin = call.origin or {}
+    w.originScript:Set(tostring(origin.scriptPath or origin.scriptName or "unknown"))
+    w.originSource:Set(tostring(origin.source or "?") .. ":" .. tostring(origin.line or "?") .. "  Function: " .. tostring(origin.functionName or "?"))
+    w.tracebackConsole:Set(origin.traceback or "No traceback captured.")
+end
+
+function RayfieldUI:setDiff(which)
+    local call = self:getSelected()
+    if not call then
+        self.console:warn("No call selected.")
+        return
+    end
+    if which == "A" then
+        self.state.diffA = call.id
+        self.widgets.diffAConsole:Set(call.argsText or "{}")
+    else
+        self.state.diffB = call.id
+        self.widgets.diffBConsole:Set(call.argsText or "{}")
+    end
+    self:refreshDiffLabels()
+end
+
+function RayfieldUI:refreshDiffLabels()
+    local a = self.state.diffA and self.store:getById(self.state.diffA) or nil
+    local b = self.state.diffB and self.store:getById(self.state.diffB) or nil
+    self.widgets.diffAText:Set(a and ("#" .. a.id .. " " .. a.remoteName) or "-")
+    self.widgets.diffBText:Set(b and ("#" .. b.id .. " " .. b.remoteName) or "-")
+end
+
+function RayfieldUI:clearDiff()
+    self.state.diffA = nil
+    self.state.diffB = nil
+    self.widgets.diffAConsole:Set("")
+    self.widgets.diffBConsole:Set("")
+    self:refreshDiffLabels()
+    for _, child in ipairs(self.widgets.diffResults:GetChildren()) do
+        if child:IsA("TextLabel") then
+            child:Destroy()
+        end
+    end
+end
+
+function RayfieldUI:compareDiff()
+    local a = self.state.diffA and self.store:getById(self.state.diffA) or nil
+    local b = self.state.diffB and self.store:getById(self.state.diffB) or nil
+    if not a or not b then
+        self.console:warn("Select both Call A and Call B first.")
+        return
+    end
+    local entries = Diff.compareArgs(a.args, b.args, self.serializer)
+    for _, child in ipairs(self.widgets.diffResults:GetChildren()) do
+        if child:IsA("TextLabel") then
+            child:Destroy()
+        end
+    end
+    if #entries == 0 then
+        rfNew("TextLabel", rfLabelProps({
+            Size = UDim2.new(1, -8, 0, 24),
+            Text = "No differences.",
+            TextColor3 = rfRgb("ok"),
+        }), self.widgets.diffResults)
+    else
+        for _, e in ipairs(entries) do
+            local color = e.kind == "added" and "ok" or (e.kind == "removed" and "danger" or "warn")
+            local lbl = rfNew("TextLabel", rfLabelProps({
+                Size = UDim2.new(1, -8, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                Text = string.format("[%s] %s\nold: %s\nnew: %s", e.kind, e.path, e.oldText, e.newText),
+                TextColor3 = rfRgb(color),
+                TextWrapped = true,
+                TextYAlignment = Enum.TextYAlignment.Top,
+                TextSize = 12,
+                BackgroundColor3 = rfRgb("panel2"),
+                BackgroundTransparency = 0,
+            }), self.widgets.diffResults)
+            rfCorner(lbl, 4)
+            rfPadding(lbl, 4)
+        end
+    end
+    self.console:info(string.format("Diff #%d vs #%d: %d change(s).", a.id, b.id, #entries))
+end
+
+function RayfieldUI:refreshRules()
+    if not self.widgets.rulesList then
+        return
+    end
+    for _, child in ipairs(self.widgets.rulesList:GetChildren()) do
+        if child:IsA("Frame") then
+            child:Destroy()
+        end
+    end
+    local list = self.rules:list()
+    self.widgets.rulesHeader:Set(tostring(#list) .. " active rule(s)")
+    for _, rule in ipairs(list) do
+        local row = rfNew("Frame", {
+            Size = UDim2.new(1, -8, 0, 30),
+            BackgroundColor3 = rfRgb("panel2"),
+            BorderSizePixel = 0,
+        }, self.widgets.rulesList)
+        rfCorner(row, 4)
+        rfNew("TextLabel", rfLabelProps({
+            Size = UDim2.new(1, -76, 1, 0),
+            Position = UDim2.new(0, 6, 0, 0),
+            Text = string.format("[%s/%s] %s", rule.action, rule.mode, rule.value),
+            TextSize = 12,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            TextColor3 = rule.action == "block" and rfRgb("danger") or rfRgb("muted"),
+        }), row)
+        local removeBtn = rfNew("TextButton", rfButtonProps({
+            Size = UDim2.new(0, 64, 0, 24),
+            Position = UDim2.new(1, -68, 0, 3),
+            Text = "Remove",
+            TextSize = 11,
+        }), row)
+        rfCorner(removeBtn, 4)
+        rfHookButton(removeBtn, function()
+            self.rules:remove(rule.action, rule.mode, rule.value)
+            self.console:info(string.format("%s %s removed: %s", rule.action, rule.mode, rule.value))
+            self:refreshRules()
+        end, self.console)
+    end
+end
+
+function RayfieldUI:refreshConsole()
+    local element = self.widgets.consoleElement
+    if not element or not self.console.dirty then
+        return
+    end
+    -- Append only the new tail when possible (O(new)); full rewrite after clear/trim jumps.
+    local lines = self.console.lines
+    local seq = self.console.seq or 0
+    local last = self.consoleSeq or 0
+    local delta = seq - last
+    if delta > 0 and delta <= #lines then
+        element:Append(table.concat(lines, "\n", #lines - delta + 1, #lines))
+    else
+        element:Set(self.console:getText())
+    end
+    self.consoleSeq = seq
+    self.console.dirty = false
+end
+
+function RayfieldUI:getFilteredCalls()
+    local search = Util.lower(self.state.searchText)
+    local types = self.state.enabledTypes
+    local out = {}
+    for _, call in ipairs(self.store:getAll()) do
+        local typeKey = call.direction == "IN" and "IN" or call.class
+        if types[typeKey] then
+            if search == "" or string.find(call.searchBlob or "", search, 1, true) then
+                out[#out + 1] = call
+            end
+        end
+    end
+    return out
+end
+
+function RayfieldUI:refreshList()
+    if self.state.selectedId and not self.store:getById(self.state.selectedId) then
+        self.state.selectedId = nil
+        if self.widgets.editor then
+            self.state.updatingEditor = true
+            self.widgets.editor.Text = "-- Selected call was removed by the FIFO limit."
+            self.state.updatingEditor = false
+        end
+        self:refreshOrigin()
+    end
+    local items = self:getFilteredCalls()
+    self.list.setItems(items, self.state.selectedId, self.state.groupByOpcode)
+    if self.widgets.callsStat then
+        self.widgets.callsStat:Set(#items)
+    end
+    self.store.dirty = false
+    self:refreshStatus()
+end
+
+function RayfieldUI:refreshStatus()
+    if not self.widgets.statusText then
+        return
+    end
+    local directCount = 0
+    for _ in pairs(self.capture.directOk) do
+        directCount = directCount + 1
+    end
+    self.widgets.statusText:Set(string.format("namecall=%s direct=%d/4 index=%s newindex=%s incoming=%s pause=%s | logs=%d | selected=%s",
+        self.capture.namecallOk and "ok" or "NO",
+        directCount,
+        self.capture.indexOk and "ok" or "no",
+        self.capture.newIndexOk and "ok" or "no",
+        self.capture.captureIncoming and "on" or "off",
+        self.capture.paused and "on" or "off",
+        self.store:count(),
+        tostring(self.state.selectedId or "-")))
+end
+
+function RayfieldUI:exportSession(format)
+    local calls = self:getFilteredCalls()
+    local content, filename
+    if format == "json" then
+        content = self.export:buildJson(calls)
+        filename = "session_" .. Util.fileTime() .. ".json"
+    else
+        content = self.export:buildText(calls)
+        filename = "session_" .. Util.fileTime() .. ".txt"
+    end
+    local ok, result = self.export:save(filename, content)
+    if ok then
+        self.console:info("Session exported to " .. result .. " (" .. tostring(#calls) .. " calls).")
+        pcall(function()
+            self.window:Toast({ title = "Session exported", subtitle = result, duration = 3 })
+        end)
+    else
+        self.console:warn(tostring(result))
+        self:copyFallback(content, "Session export (" .. format .. ")")
+    end
+end
+
+function RayfieldUI:destroy()
+    for _, conn in ipairs(self.connections) do
+        pcall(function()
+            conn:Disconnect()
+        end)
+    end
+    self.connections = {}
+    if self.window then
+        pcall(function()
+            self.window:Unload()
+        end)
+        self.window = nil
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- UI facade: Rayfield Gen2 first, built-in dark UI as fallback
+-- ---------------------------------------------------------------------------
+local UI = {}
+
+function UI.new(deps)
+    local ok, result = pcall(function()
+        return RayfieldUI.new(deps)
+    end)
+    if ok and result then
+        return result
+    end
+    deps.console:warn("Rayfield Gen2 unavailable (" .. tostring(result) .. "); falling back to built-in UI.")
+    return LegacyUI.new(deps)
 end
 
 -- ---------------------------------------------------------------------------
