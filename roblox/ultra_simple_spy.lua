@@ -27,7 +27,7 @@
 ]]
 
 local Spy = {}
-local VERSION = "1.0.0"
+local VERSION = "1.1.0"
 local unpackFn = table.unpack or unpack
 
 -- ---------------------------------------------------------------------------
@@ -44,7 +44,8 @@ local Config = {
     defaultHotkey = "RightShift",
     defaultLoopCount = 10,
     defaultLoopDelay = 0.1,
-    maxLoopCount = 10000,
+    maxLoopCount = 100,
+    minLoopDelay = 0.05,
     maxLoopDelay = 60,
     captureIncoming = true,
     antiSpam = true,
@@ -1150,6 +1151,10 @@ local Guards = {
     direct = setmetatable({}, { __mode = "k" }),
 }
 
+local function threadKey()
+    return coroutine.running() or "__main__"
+end
+
 function Guards.isInternal()
     if Cap.checkcaller then
         local ok, caller = pcall(checkcaller)
@@ -1157,12 +1162,12 @@ function Guards.isInternal()
             return true
         end
     end
-    local th = coroutine.running()
+    local th = threadKey()
     return (Guards.internal[th] or 0) > 0 or (Guards.direct[th] or 0) > 0
 end
 
 function Guards.pushInternal()
-    local th = coroutine.running()
+    local th = threadKey()
     Guards.internal[th] = (Guards.internal[th] or 0) + 1
     return th
 end
@@ -1173,7 +1178,7 @@ function Guards.popInternal(th)
 end
 
 function Guards.pushDirect()
-    local th = coroutine.running()
+    local th = threadKey()
     Guards.direct[th] = (Guards.direct[th] or 0) + 1
     return th
 end
@@ -1269,19 +1274,28 @@ function Capture.new(deps)
         paused = false,
         captureIncoming = deps.config.captureIncoming,
         incomingConns = {},
+        incomingInvokeOriginals = setmetatable({}, { __mode = "k" }),
+        incomingInvokeWrapped = setmetatable({}, { __mode = "k" }),
+        incomingInvokeSignals = setmetatable({}, { __mode = "k" }),
+        knownRemoteFunctions = setmetatable({}, { __mode = "k" }),
+        incomingInvokePollRunning = false,
         directHooks = {},
         directOk = {},
         tempInstances = {},
         mt = nil,
         oldNamecall = nil,
         oldIndex = nil,
+        oldNewIndex = nil,
         hookedNamecall = false,
         rawNamecall = false,
         hookedIndex = false,
         rawIndex = false,
+        hookedNewIndex = false,
+        rawNewIndex = false,
         descConn = nil,
         namecallOk = false,
         indexOk = false,
+        newIndexOk = false,
     }, Capture)
 end
 
@@ -1412,15 +1426,16 @@ function Capture:makeDirectWrapper(method, class, originalFn)
         local okRecord, recordErr = pcall(function()
             blocked = self:record(remote, class, method, "OUT", args, origin)
         end)
-        local packed = Util.pack(pcall(originalFn, remote, ...))
-        Guards.popDirect(th)
-
         if not okRecord then
             self.console:error("direct record (" .. method .. "): " .. tostring(recordErr))
         end
         if blocked then
+            Guards.popDirect(th)
             return nil
         end
+
+        local packed = Util.pack(pcall(originalFn, remote, ...))
+        Guards.popDirect(th)
         if packed[1] then
             return Util.unpack(packed, 2, packed.n)
         end
@@ -1647,6 +1662,198 @@ function Capture:attachIncoming(remote)
     end
 end
 
+function Capture:makeIncomingInvokeWrapper(remote, originalFn)
+    return function(...)
+        if not self.installed or not self.captureIncoming then
+            if originalFn then
+                return originalFn(...)
+            end
+            return nil
+        end
+        local args = Util.pack(...)
+        local origin = { source = "server", scriptPath = "Server -> Client (Invoke)" }
+        local okRecord, err = pcall(function()
+            self:record(remote, "RemoteFunction", "OnClientInvoke", "IN", args, origin)
+        end)
+        if not okRecord then
+            self.console:error("incoming invoke record: " .. tostring(err))
+        end
+        if originalFn == nil then
+            return nil
+        end
+        local packed = Util.pack(pcall(originalFn, ...))
+        if packed[1] then
+            return Util.unpack(packed, 2, packed.n)
+        end
+        error(packed[2], 0)
+    end
+end
+
+function Capture:attachIncomingInvoke(remote)
+    if not self.installed or not self.captureIncoming then
+        return
+    end
+    local okIs, isRemoteFunction = pcall(function()
+        return remote:IsA("RemoteFunction")
+    end)
+    if not okIs or not isRemoteFunction then
+        return
+    end
+    self.knownRemoteFunctions[remote] = true
+
+    local okCurrent, current = pcall(function()
+        return remote.OnClientInvoke
+    end)
+    if not okCurrent then
+        return
+    end
+    if current == self.incomingInvokeWrapped[remote] then
+        return
+    end
+    if current == nil then
+        self.incomingInvokeOriginals[remote] = nil
+        self.incomingInvokeWrapped[remote] = nil
+        return
+    end
+    if type(current) ~= "function" then
+        return
+    end
+
+    self.incomingInvokeOriginals[remote] = current
+    local wrapped = self:makeIncomingInvokeWrapper(remote, current)
+    self.incomingInvokeWrapped[remote] = wrapped
+    local okSet, setErr = pcall(function()
+        remote.OnClientInvoke = wrapped
+    end)
+    if not okSet then
+        self.incomingInvokeWrapped[remote] = nil
+        self.console:warn("OnClientInvoke wrap failed: " .. tostring(setErr))
+    end
+
+    if not self.incomingInvokeSignals[remote] then
+        local okSignal, conn = pcall(function()
+            return remote:GetPropertyChangedSignal("OnClientInvoke"):Connect(function()
+                if self.installed and self.captureIncoming then
+                    self:attachIncomingInvoke(remote)
+                end
+            end)
+        end)
+        if okSignal and conn then
+            self.incomingInvokeSignals[remote] = conn
+        end
+    end
+end
+
+function Capture:detachIncomingInvokes()
+    for remote in pairs(self.knownRemoteFunctions) do
+        local wrapped = self.incomingInvokeWrapped[remote]
+        if wrapped then
+            pcall(function()
+                if remote.OnClientInvoke == wrapped then
+                    remote.OnClientInvoke = self.incomingInvokeOriginals[remote]
+                end
+            end)
+        end
+    end
+    for _, conn in pairs(self.incomingInvokeSignals) do
+        pcall(function()
+            conn:Disconnect()
+        end)
+    end
+    self.incomingInvokeOriginals = setmetatable({}, { __mode = "k" })
+    self.incomingInvokeWrapped = setmetatable({}, { __mode = "k" })
+    self.incomingInvokeSignals = setmetatable({}, { __mode = "k" })
+    self.knownRemoteFunctions = setmetatable({}, { __mode = "k" })
+end
+
+function Capture:installNewIndexHook()
+    local mt = self.mt or (Cap.getrawmetatable and getrawmetatable(game) or nil)
+    if not mt then
+        self.console:warn("__newindex hook unavailable; RemoteFunction incoming uses polling fallback.")
+        return false
+    end
+    self.mt = mt
+    local old = mt.__newindex
+    if type(old) ~= "function" then
+        self.console:warn("__newindex is not a function; RemoteFunction incoming uses polling fallback.")
+        return false
+    end
+    self.oldNewIndex = old
+
+    local wrapper = function(obj, key, value)
+        if key == "OnClientInvoke" and self.installed and self.captureIncoming then
+            local okIs, isRemoteFunction = pcall(function()
+                return obj:IsA("RemoteFunction")
+            end)
+            if okIs and isRemoteFunction then
+                self.knownRemoteFunctions[obj] = true
+                if value == nil then
+                    self.incomingInvokeOriginals[obj] = nil
+                    self.incomingInvokeWrapped[obj] = nil
+                elseif type(value) == "function" and value ~= self.incomingInvokeWrapped[obj] then
+                    self.incomingInvokeOriginals[obj] = value
+                    local wrapped = self:makeIncomingInvokeWrapper(obj, value)
+                    self.incomingInvokeWrapped[obj] = wrapped
+                    value = wrapped
+                end
+            end
+        end
+        return old(obj, key, value)
+    end
+
+    if Cap.hookmetamethod then
+        local ok, oldReturned = pcall(hookmetamethod, game, "__newindex", wrapper)
+        if ok then
+            self.hookedNewIndex = true
+            if type(oldReturned) == "function" then
+                old = oldReturned
+                self.oldNewIndex = oldReturned
+            end
+            self.newIndexOk = true
+            return true
+        end
+    end
+
+    local ok = pcall(function()
+        if Cap.setreadonly then
+            setreadonly(mt, false)
+        elseif Cap.make_writeable then
+            make_writeable(mt)
+        end
+        mt.__newindex = wrapper
+        if Cap.setreadonly then
+            setreadonly(mt, true)
+        end
+    end)
+    if ok then
+        self.rawNewIndex = true
+        self.newIndexOk = true
+        return true
+    end
+
+    self.console:warn("__newindex hook failed; RemoteFunction incoming uses polling fallback.")
+    return false
+end
+
+function Capture:startIncomingInvokePoll()
+    if self.incomingInvokePollRunning then
+        return
+    end
+    self.incomingInvokePollRunning = true
+    task.spawn(function()
+        while self.installed and self.captureIncoming and not self.newIndexOk do
+            for remote in pairs(self.knownRemoteFunctions) do
+                if not self.installed or not self.captureIncoming then
+                    break
+                end
+                self:attachIncomingInvoke(remote)
+            end
+            task.wait(1)
+        end
+        self.incomingInvokePollRunning = false
+    end)
+end
+
 function Capture:scanIncoming()
     task.spawn(function()
         local ok, descendants = pcall(function()
@@ -1660,17 +1867,23 @@ function Capture:scanIncoming()
             if not self.installed or not self.captureIncoming then
                 return
             end
-            local okIs, isRemote = pcall(function()
+            local okIsEvent, isRemoteEvent = pcall(function()
                 return inst:IsA("RemoteEvent")
             end)
-            if okIs and isRemote then
+            if okIsEvent and isRemoteEvent then
                 self:attachIncoming(inst)
+            end
+            local okIsFunction, isRemoteFunction = pcall(function()
+                return inst:IsA("RemoteFunction")
+            end)
+            if okIsFunction and isRemoteFunction then
+                self:attachIncomingInvoke(inst)
             end
             if i % 200 == 0 then
                 task.wait()
             end
         end
-        self.console:info("Incoming scan complete.")
+        self.console:info("Incoming scan complete (RemoteEvent + RemoteFunction).")
     end)
 end
 
@@ -1680,11 +1893,17 @@ function Capture:installIncomingWatcher()
             if not self.installed or not self.captureIncoming then
                 return
             end
-            local okIs, isRemote = pcall(function()
+            local okIsEvent, isRemoteEvent = pcall(function()
                 return inst:IsA("RemoteEvent")
             end)
-            if okIs and isRemote then
+            if okIsEvent and isRemoteEvent then
                 self:attachIncoming(inst)
+            end
+            local okIsFunction, isRemoteFunction = pcall(function()
+                return inst:IsA("RemoteFunction")
+            end)
+            if okIsFunction and isRemoteFunction then
+                self:attachIncomingInvoke(inst)
             end
         end)
     end)
@@ -1692,6 +1911,13 @@ function Capture:installIncomingWatcher()
         self.descConn = conn
     else
         self.console:error("DescendantAdded watcher failed: " .. tostring(conn))
+    end
+    self:installNewIndexHook()
+    if self.newIndexOk then
+        self.console:info("RemoteFunction incoming: __newindex OnClientInvoke hook installed.")
+    else
+        self.console:warn("RemoteFunction incoming: polling fallback active (1s).")
+        self:startIncomingInvokePoll()
     end
     if self.captureIncoming then
         self:scanIncoming()
@@ -1707,11 +1933,15 @@ function Capture:setIncoming(enabled)
             end)
         end
         self.incomingConns = {}
-        self.console:info("Incoming capture disabled.")
+        self:detachIncomingInvokes()
+        self.console:info("Incoming capture disabled (RemoteEvent + RemoteFunction).")
     else
-        self.console:info("Incoming capture enabled.")
+        self.console:info("Incoming capture enabled (RemoteEvent + RemoteFunction).")
         if self.installed then
             self:scanIncoming()
+            if not self.newIndexOk then
+                self:startIncomingInvokePoll()
+            end
         end
     end
 end
@@ -1751,6 +1981,7 @@ function Capture:restore()
         end)
     end
     self.incomingConns = {}
+    self:detachIncomingInvokes()
 
     if self.descConn then
         pcall(function()
@@ -1793,6 +2024,21 @@ function Capture:restore()
                 setreadonly(self.mt, false)
             end
             self.mt.__index = self.oldIndex
+            if Cap.setreadonly then
+                setreadonly(self.mt, true)
+            end
+        end)
+    end
+
+    if self.hookedNewIndex and Cap.hookmetamethod and type(self.oldNewIndex) == "function" then
+        pcall(hookmetamethod, game, "__newindex", self.oldNewIndex)
+    end
+    if self.rawNewIndex and self.mt and type(self.oldNewIndex) == "function" then
+        pcall(function()
+            if Cap.setreadonly then
+                setreadonly(self.mt, false)
+            end
+            self.mt.__newindex = self.oldNewIndex
             if Cap.setreadonly then
                 setreadonly(self.mt, true)
             end
@@ -1896,7 +2142,32 @@ function Replay.new(deps)
         console = deps.console,
         stopToken = 0,
         activeLoops = 0,
+        editorArmed = false,
     }, Replay)
+end
+
+function Replay:setEditorArmed(armed)
+    self.editorArmed = armed and true or false
+    if self.editorArmed then
+        self.console:warn("Editor execution ARMED. Arbitrary Luau will run in the executor environment; only execute trusted payloads.")
+    else
+        self.console:info("Editor execution disarmed.")
+    end
+end
+
+function Replay:scanPayloadRisk(code)
+    local patterns = {
+        "HttpGet", "HttpPost", "request", "http_request", "writefile", "appendfile",
+        "delfile", "loadstring", "getgenv", "setclipboard", "hookfunction", "hookmetamethod",
+        "fireclickdetector", "firetouchinterest", "firesignal",
+    }
+    local hits = {}
+    for _, pattern in ipairs(patterns) do
+        if string.find(code, pattern, 1, true) then
+            hits[#hits + 1] = pattern
+        end
+    end
+    return hits
 end
 
 function Replay:stopAll()
@@ -1915,6 +2186,13 @@ function Replay:waitInterruptible(seconds, token)
 end
 
 function Replay:executeCode(code)
+    if not self.editorArmed then
+        return false, "Editor execution is disarmed. Enable 'Arm Exec' and confirm before running arbitrary Luau."
+    end
+    local risks = self:scanPayloadRisk(code)
+    if #risks > 0 then
+        self.console:warn("Payload references sensitive APIs: " .. table.concat(risks, ", "))
+    end
     local loader = Cap.loader
     if not loader then
         return false, "loadstring/load is not available; cannot execute edited payload."
@@ -1954,8 +2232,19 @@ function Replay:replayCall(call, times, delay)
     if remote == nil or Util.safeGet(remote, "Parent") == nil then
         return false, "Remote instance is destroyed or unavailable."
     end
-    times = Util.clamp(math.floor(tonumber(times) or 1), 1, self.config.maxLoopCount or Config.maxLoopCount)
-    delay = Util.clamp(tonumber(delay) or 0, 0, self.config.maxLoopDelay or Config.maxLoopDelay)
+    local maxCount = self.config.maxLoopCount or Config.maxLoopCount
+    local minDelay = self.config.minLoopDelay or Config.minLoopDelay
+    local maxDelay = self.config.maxLoopDelay or Config.maxLoopDelay
+    local requestedTimes = math.floor(tonumber(times) or 1)
+    times = Util.clamp(requestedTimes, 1, maxCount)
+    if requestedTimes ~= times then
+        self.console:warn(string.format("Loop count clamped to %d (max %d).", times, maxCount))
+    end
+    local requestedDelay = tonumber(delay) or minDelay
+    delay = Util.clamp(requestedDelay, minDelay, maxDelay)
+    if times > 1 and requestedDelay ~= delay then
+        self.console:warn(string.format("Loop delay clamped to %.3fs (allowed %.3f-%.3fs).", delay, minDelay, maxDelay))
+    end
 
     local token = self.stopToken
     self.activeLoops = self.activeLoops + 1
@@ -3150,15 +3439,121 @@ function UI:buildCodeTab(frame)
         end
     end, self.console)
 
-    local execBtn = new("TextButton", baseButton({
+    self.widgets.armBtn = new("TextButton", baseButton({
+        Size = UDim2.new(0, 90, 0, 26),
+        Text = "Arm Exec",
+    }), replayRow)
+    corner(self.widgets.armBtn, 4)
+    hookButton(self.widgets.armBtn, function()
+        self.replay:setEditorArmed(not self.replay.editorArmed)
+        self:refreshExecuteArm()
+    end, self.console)
+
+    self.widgets.execBtn = new("TextButton", baseButton({
         Size = UDim2.new(0, 80, 0, 26),
         Text = "Execute",
         BackgroundColor3 = rgb("accent"),
         TextColor3 = rgb("bg"),
     }), replayRow)
-    corner(execBtn, 4)
-    hookButton(execBtn, function()
-        self.replay:executeEditor(self.widgets.editor.Text)
+    corner(self.widgets.execBtn, 4)
+    hookButton(self.widgets.execBtn, function()
+        if not self.replay.editorArmed then
+            self.console:warn("Editor execution is disarmed. Toggle 'Arm Exec' first.")
+            return
+        end
+        self:showExecuteConfirm(self.widgets.editor.Text)
+    end, self.console)
+    self:refreshExecuteArm()
+end
+
+function UI:refreshExecuteArm()
+    if not self.widgets.armBtn then
+        return
+    end
+    local armed = self.replay.editorArmed
+    self.widgets.armBtn.Text = armed and "ARMED" or "Arm Exec"
+    self.widgets.armBtn.BackgroundColor3 = armed and rgb("danger") or rgb("panel2")
+    self.widgets.armBtn.TextColor3 = armed and rgb("bg") or rgb("muted")
+    if self.widgets.execBtn then
+        self.widgets.execBtn.Active = armed
+        self.widgets.execBtn.BackgroundColor3 = armed and rgb("accent") or rgb("panel2")
+        self.widgets.execBtn.TextColor3 = armed and rgb("bg") or rgb("muted")
+    end
+end
+
+function UI:showExecuteConfirm(code)
+    if self.executeModal then
+        pcall(function()
+            self.executeModal:Destroy()
+        end)
+    end
+    local risks = self.replay:scanPayloadRisk(code)
+    local riskText = #risks > 0 and ("Sensitive APIs detected: " .. table.concat(risks, ", ")) or "No known sensitive API names detected (heuristic only)."
+    local modal = new("Frame", {
+        Size = UDim2.new(0, 620, 0, 420),
+        Position = UDim2.new(0.5, -310, 0.5, -210),
+        BackgroundColor3 = rgb("panel"),
+        BorderSizePixel = 0,
+        ZIndex = 30,
+    }, self.gui)
+    corner(modal, 8)
+    stroke(modal, "danger", 1)
+    padding(modal, 10)
+    self.executeModal = modal
+
+    new("TextLabel", baseLabel({
+        Size = UDim2.new(1, 0, 0, 44),
+        Text = "WARNING: Execute runs arbitrary Luau in the executor environment. It can modify the game, write files, or call executor APIs. Only run trusted payloads.",
+        TextSize = 13,
+        TextColor3 = rgb("danger"),
+        TextWrapped = true,
+        TextYAlignment = Enum.TextYAlignment.Top,
+    }), modal)
+    new("TextLabel", baseLabel({
+        Size = UDim2.new(1, 0, 0, 24),
+        Position = UDim2.new(0, 0, 0, 48),
+        Text = riskText,
+        TextSize = 12,
+        TextColor3 = rgb("warn"),
+        TextWrapped = true,
+        TextYAlignment = Enum.TextYAlignment.Top,
+    }), modal)
+    local preview = new("TextBox", baseBox({
+        Size = UDim2.new(1, 0, 1, -118),
+        Position = UDim2.new(0, 0, 0, 76),
+        Text = code,
+        MultiLine = true,
+        TextWrapped = true,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        TextEditable = false,
+        TextSize = 12,
+    }), modal)
+    corner(preview, 4)
+    stroke(preview, "border", 1)
+
+    local cancelBtn = new("TextButton", baseButton({
+        Size = UDim2.new(0, 90, 0, 28),
+        Position = UDim2.new(1, -190, 1, -28),
+        Text = "Cancel",
+    }), modal)
+    corner(cancelBtn, 4)
+    hookButton(cancelBtn, function()
+        modal:Destroy()
+        self.executeModal = nil
+    end, self.console)
+
+    local runBtn = new("TextButton", baseButton({
+        Size = UDim2.new(0, 90, 0, 28),
+        Position = UDim2.new(1, -90, 1, -28),
+        Text = "Run once",
+        BackgroundColor3 = rgb("danger"),
+        TextColor3 = rgb("bg"),
+    }), modal)
+    corner(runBtn, 4)
+    hookButton(runBtn, function()
+        modal:Destroy()
+        self.executeModal = nil
+        self.replay:executeEditor(code)
         self:switchTab(5)
     end, self.console)
 end
@@ -3707,6 +4102,12 @@ function UI:destroy()
             self.copyModal:Destroy()
         end)
         self.copyModal = nil
+    end
+    if self.executeModal then
+        pcall(function()
+            self.executeModal:Destroy()
+        end)
+        self.executeModal = nil
     end
     if self.gui then
         pcall(function()

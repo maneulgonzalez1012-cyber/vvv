@@ -100,3 +100,11 @@ Spy.Start()
 ### Notas de capacidad
 
 El script nunca asume que una API de executor existe. Si falta `hookmetamethod`, `hookfunction`, `getnamecallmethod`, `checkcaller`, `decompile`, `getsenv`, `writefile`, `loadstring` o clipboard, lo reporta en la consola interna y degrada de forma explícita. Los valores no verificados no se inventan: las rutas de Instances se reconstruyen desde `game`, y los tipos no soportados se muestran como comentarios Luau válidos.
+
+### Hardening v1.1.0
+
+- **Bloqueo directo corregido:** `makeDirectWrapper` evalúa la regla Block antes de llamar a la función original; una llamada bloqueada ya no se envía al servidor ni al Bindable.
+- **Incoming RemoteFunction:** captura de `OnClientInvoke` además de `OnClientEvent`. Envuelve callbacks existentes, intercepta nuevas asignaciones vía `__newindex` cuando el executor lo permite, y usa polling de 1s como fallback. `Restore` devuelve los callbacks originales.
+- **Ejecución de editor blindada:** `Execute` requiere armar explícitamente (`Arm Exec`, apagado por defecto) y pasar por un modal de confirmación con preview y heurística de APIs sensibles (`HttpGet`, `request`, `writefile`, `loadstring`, hooks, etc.). `Replay:executeCode` rechaza payloads si no está armado.
+- **Límites de replay reducidos:** máximo 100 repeticiones (antes 10,000), delay mínimo 0.05s, máximo 60s. Los valores fuera de rango se ajustan al límite y se avisa en consola. `STOP ALL` sigue siendo interruptible.
+- **Superficie de red:** el archivo inspector no contiene `HttpGet`, `HttpPost` ni `request()`; la única escritura local es `writefile` para exportaciones bajo `UltraSimpleSpy/`, con fallback manual si no existe.
