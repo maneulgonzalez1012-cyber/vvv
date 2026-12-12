@@ -1,4 +1,5 @@
--- VVV | GUI propia v2 (sin dependencias, sin ESP, sin Hitbox)
+-- VVV | GUI propia v3 estilo Rayfield Gen2 (sin dependencias, sin ESP, sin Hitbox)
+-- Copia el diseno de Rayfield Gen2 (sidebar, temas, elementos) con codigo propio.
 -- Solo interfaz para probar. Funciona en Delta y en cualquier executor.
 -- Loadstring:
 -- loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/13c29f42-vvv/roblox/vvv_gui.lua"))()
@@ -9,28 +10,39 @@ local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local LocalPlayer = Players.LocalPlayer
 
+-- Temas copiados de Rayfield Gen2: Default, Cobalt, Ember, Amethyst, Frost, Rose.
 local Themes = {
-	Oscuro = {
-		Window = Color3.fromRGB(16, 16, 20),
-		Topbar = Color3.fromRGB(22, 22, 30),
-		Sidebar = Color3.fromRGB(19, 19, 26),
-		Card = Color3.fromRGB(24, 24, 34),
-		Track = Color3.fromRGB(45, 45, 58),
+	Default = {
+		Window = Color3.fromRGB(18, 18, 22),
+		Topbar = Color3.fromRGB(24, 24, 32),
+		Sidebar = Color3.fromRGB(20, 20, 28),
+		Card = Color3.fromRGB(28, 28, 38),
+		Track = Color3.fromRGB(50, 50, 65),
 		TextMain = Color3.fromRGB(240, 240, 245),
 		TextSub = Color3.fromRGB(150, 150, 165),
-		Stroke = Color3.fromRGB(55, 55, 70),
+		Stroke = Color3.fromRGB(60, 60, 75),
 	},
-	Claro = {
-		Window = Color3.fromRGB(245, 245, 248),
-		Topbar = Color3.fromRGB(255, 255, 255),
-		Sidebar = Color3.fromRGB(235, 235, 240),
-		Card = Color3.fromRGB(255, 255, 255),
-		Track = Color3.fromRGB(210, 210, 220),
-		TextMain = Color3.fromRGB(20, 20, 28),
-		TextSub = Color3.fromRGB(100, 100, 115),
-		Stroke = Color3.fromRGB(200, 200, 215),
+	Cobalt = {
+		Window = Color3.fromRGB(10, 16, 30),
+		Topbar = Color3.fromRGB(16, 26, 48),
+		Sidebar = Color3.fromRGB(12, 20, 38),
+		Card = Color3.fromRGB(18, 30, 55),
+		Track = Color3.fromRGB(40, 60, 100),
+		TextMain = Color3.fromRGB(230, 240, 255),
+		TextSub = Color3.fromRGB(150, 175, 210),
+		Stroke = Color3.fromRGB(55, 80, 125),
 	},
-	Violeta = {
+	Ember = {
+		Window = Color3.fromRGB(28, 18, 12),
+		Topbar = Color3.fromRGB(44, 28, 18),
+		Sidebar = Color3.fromRGB(36, 22, 14),
+		Card = Color3.fromRGB(52, 34, 22),
+		Track = Color3.fromRGB(100, 65, 40),
+		TextMain = Color3.fromRGB(255, 240, 225),
+		TextSub = Color3.fromRGB(210, 180, 150),
+		Stroke = Color3.fromRGB(125, 85, 55),
+	},
+	Amethyst = {
 		Window = Color3.fromRGB(18, 14, 28),
 		Topbar = Color3.fromRGB(28, 20, 44),
 		Sidebar = Color3.fromRGB(22, 16, 36),
@@ -40,17 +52,17 @@ local Themes = {
 		TextSub = Color3.fromRGB(170, 160, 200),
 		Stroke = Color3.fromRGB(80, 65, 120),
 	},
-	Azul = {
-		Window = Color3.fromRGB(12, 18, 28),
-		Topbar = Color3.fromRGB(18, 28, 44),
-		Sidebar = Color3.fromRGB(14, 22, 36),
-		Card = Color3.fromRGB(20, 32, 52),
-		Track = Color3.fromRGB(45, 65, 100),
-		TextMain = Color3.fromRGB(235, 242, 255),
-		TextSub = Color3.fromRGB(150, 170, 200),
-		Stroke = Color3.fromRGB(60, 85, 125),
+	Frost = {
+		Window = Color3.fromRGB(12, 20, 28),
+		Topbar = Color3.fromRGB(18, 32, 44),
+		Sidebar = Color3.fromRGB(14, 26, 36),
+		Card = Color3.fromRGB(20, 38, 52),
+		Track = Color3.fromRGB(45, 80, 105),
+		TextMain = Color3.fromRGB(230, 248, 255),
+		TextSub = Color3.fromRGB(150, 195, 215),
+		Stroke = Color3.fromRGB(60, 105, 135),
 	},
-	Rosa = {
+	Rose = {
 		Window = Color3.fromRGB(28, 14, 22),
 		Topbar = Color3.fromRGB(44, 20, 34),
 		Sidebar = Color3.fromRGB(36, 16, 28),
@@ -74,7 +86,7 @@ local AccentPalette = {
 }
 
 local Settings = {
-	Theme = "Oscuro",
+	Theme = "Default",
 	Accent = AccentPalette[1],
 	Animations = true,
 	Opacity = 100,
@@ -211,12 +223,12 @@ Window.Name = "Window"
 Window.AnchorPoint = Vector2.new(0.5, 0.5)
 Window.Position = UDim2.new(0.5, 0, 0.5, 0)
 Window.Size = UDim2.new(0.9, 0, 0.74, 0)
-Window.BackgroundColor3 = Themes.Oscuro.Window
+Window.BackgroundColor3 = Themes.Default.Window
 Window.BorderSizePixel = 0
 Window.ClipsDescendants = true
 Window.Parent = ScreenGui
 AddCorner(Window, 16)
-AddStroke(Window, Themes.Oscuro.Stroke, 1, 0.5)
+AddStroke(Window, Themes.Default.Stroke, 1, 0.5)
 
 local WindowScale = Instance.new("UIScale")
 WindowScale.Scale = 0.95
@@ -231,7 +243,7 @@ SizeConstraint.Parent = Window
 local Topbar = Instance.new("Frame")
 Topbar.Name = "Topbar"
 Topbar.Size = UDim2.new(1, 0, 0, 52)
-Topbar.BackgroundColor3 = Themes.Oscuro.Topbar
+Topbar.BackgroundColor3 = Themes.Default.Topbar
 Topbar.BorderSizePixel = 0
 Topbar.Parent = Window
 
@@ -250,7 +262,7 @@ TitleLabel.Position = UDim2.new(0, 36, 0, 6)
 TitleLabel.BackgroundTransparency = 1
 TitleLabel.Font = Enum.Font.GothamBold
 TitleLabel.TextSize = 17
-TitleLabel.TextColor3 = Themes.Oscuro.TextMain
+TitleLabel.TextColor3 = Themes.Default.TextMain
 TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
 TitleLabel.Text = "VVV  •  GUI"
 TitleLabel.Parent = Topbar
@@ -262,9 +274,9 @@ SubtitleLabel.Position = UDim2.new(0, 36, 0, 29)
 SubtitleLabel.BackgroundTransparency = 1
 SubtitleLabel.Font = Enum.Font.Gotham
 SubtitleLabel.TextSize = 11
-SubtitleLabel.TextColor3 = Themes.Oscuro.TextSub
+SubtitleLabel.TextColor3 = Themes.Default.TextSub
 SubtitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-SubtitleLabel.Text = "Interfaz de prueba  •  v2.0"
+SubtitleLabel.Text = "Rayfield Gen2 style  •  v3.0"
 SubtitleLabel.Parent = Topbar
 table.insert(AllSubLabels, SubtitleLabel)
 
@@ -282,7 +294,7 @@ VersionLabel.BackgroundTransparency = 1
 VersionLabel.Font = Enum.Font.GothamBold
 VersionLabel.TextSize = 10
 VersionLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-VersionLabel.Text = "v2.0"
+VersionLabel.Text = "v3.0"
 VersionLabel.Parent = VersionTag
 
 local MinimizeButton = Instance.new("TextButton")
@@ -297,7 +309,7 @@ MinimizeButton.Text = "—"
 MinimizeButton.AutoButtonColor = false
 MinimizeButton.Parent = Topbar
 AddCorner(MinimizeButton, 9)
-AddStroke(MinimizeButton, Themes.Oscuro.Stroke, 1, 0.6)
+AddStroke(MinimizeButton, Themes.Default.Stroke, 1, 0.6)
 
 local CloseButton = Instance.new("TextButton")
 CloseButton.Size = UDim2.new(0, 34, 0, 34)
@@ -311,7 +323,7 @@ CloseButton.Text = "✕"
 CloseButton.AutoButtonColor = false
 CloseButton.Parent = Topbar
 AddCorner(CloseButton, 9)
-AddStroke(CloseButton, Themes.Oscuro.Stroke, 1, 0.6)
+AddStroke(CloseButton, Themes.Default.Stroke, 1, 0.6)
 
 MinimizeButton.MouseEnter:Connect(function()
 	MinimizeButton.BackgroundColor3 = Color3.fromRGB(42, 42, 55)
@@ -332,7 +344,7 @@ local Sidebar = Instance.new("Frame")
 Sidebar.Name = "Sidebar"
 Sidebar.Position = UDim2.new(0, 0, 0, 52)
 Sidebar.Size = UDim2.new(0, 160, 1, -52)
-Sidebar.BackgroundColor3 = Themes.Oscuro.Sidebar
+Sidebar.BackgroundColor3 = Themes.Default.Sidebar
 Sidebar.BorderSizePixel = 0
 Sidebar.Parent = Window
 
@@ -358,7 +370,7 @@ SearchBox.ClearTextOnFocus = false
 SearchBox.TextXAlignment = Enum.TextXAlignment.Left
 SearchBox.Parent = Sidebar
 AddCorner(SearchBox, 9)
-AddStroke(SearchBox, Themes.Oscuro.Stroke, 1, 0.6)
+AddStroke(SearchBox, Themes.Default.Stroke, 1, 0.6)
 AddPadding(SearchBox, 10, 0, 10, 0)
 
 local Content = Instance.new("Frame")
@@ -402,12 +414,12 @@ Toast.Name = "Toast"
 Toast.AnchorPoint = Vector2.new(0.5, 1)
 Toast.Position = UDim2.new(0.5, 0, 1, -20)
 Toast.Size = UDim2.new(0, 280, 0, 44)
-Toast.BackgroundColor3 = Themes.Oscuro.Card
+Toast.BackgroundColor3 = Themes.Default.Card
 Toast.BorderSizePixel = 0
 Toast.Visible = false
 Toast.Parent = ScreenGui
 AddCorner(Toast, 12)
-AddStroke(Toast, Themes.Oscuro.Stroke, 1, 0.5)
+AddStroke(Toast, Themes.Default.Stroke, 1, 0.5)
 
 local ToastDot = Instance.new("Frame")
 ToastDot.Size = UDim2.new(0, 8, 0, 8)
@@ -424,7 +436,7 @@ ToastLabel.Position = UDim2.new(0, 28, 0, 0)
 ToastLabel.BackgroundTransparency = 1
 ToastLabel.Font = Enum.Font.Gotham
 ToastLabel.TextSize = 13
-ToastLabel.TextColor3 = Themes.Oscuro.TextMain
+ToastLabel.TextColor3 = Themes.Default.TextMain
 ToastLabel.TextXAlignment = Enum.TextXAlignment.Left
 ToastLabel.TextYAlignment = Enum.TextYAlignment.Center
 ToastLabel.TextWrapped = true
@@ -1219,7 +1231,7 @@ local VisualTab = CreateTab("Visuales")
 local SettingsTab = CreateTab("Ajustes")
 
 CreateSection(GeneralTab, "Bienvenida")
-CreateParagraph(GeneralTab, "Esta es tu GUI propia v2, sin Rayfield y sin funciones. Solo la interfaz para probar en Delta y en cualquier executor.")
+CreateParagraph(GeneralTab, "Esta es tu GUI propia v3, con estilo Rayfield Gen2 pero codigo propio: sin Rayfield y sin funciones. Solo la interfaz para probar en Delta y en cualquier executor.")
 CreateDivider(GeneralTab)
 CreateSection(GeneralTab, "Acciones")
 CreateButton(GeneralTab, "Probar notificacion", function()
@@ -1269,7 +1281,7 @@ end)
 
 CreateSection(VisualTab, "Apariencia")
 CreateParagraph(VisualTab, "Cambia el tema y el color de acento. Todo se actualiza al instante.")
-CreateDropdown(VisualTab, "Tema", { "Oscuro", "Claro", "Violeta", "Azul", "Rosa" }, 1, function(option)
+CreateDropdown(VisualTab, "Tema", { "Default", "Cobalt", "Ember", "Amethyst", "Frost", "Rose" }, 1, function(option)
 	ApplyTheme(option)
 	ShowToast("Tema: " .. option)
 end)
@@ -1294,7 +1306,7 @@ CreateButton(SettingsTab, "Guardar ajustes", function()
 	ShowToast("Ajustes guardados (demo)")
 end)
 CreateButton(SettingsTab, "Restablecer", function()
-	ApplyTheme("Oscuro")
+	ApplyTheme("Default")
 	ApplyAccent(AccentPalette[1])
 	ShowToast("Ajustes restablecidos")
 end)
@@ -1382,4 +1394,4 @@ RunService.RenderStepped:Connect(function()
 	end
 end)
 
-ShowToast("VVV GUI v2 cargada")
+ShowToast("VVV GUI v3 estilo Gen2 cargada")
