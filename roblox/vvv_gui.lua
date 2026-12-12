@@ -1,6 +1,7 @@
--- VVV | GUI propia v4 (sin dependencias, sin ESP, sin Hitbox)
+-- VVV | GUI propia v4.1 (sin dependencias externas)
 -- Interfaz propia estilo Rayfield Gen2: sombras, gradientes, animaciones suaves,
--- selector de pestanas animado, popup modal, temas en vivo. Codigo 100% propio.
+-- selector de pestanas animado, popup modal, temas en vivo.
+-- Incluye ESP + Hitbox Expander integrados (pestanas ESP y Hitbox). Codigo 100% propio.
 -- Loadstring:
 -- loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/13c29f42-vvv/roblox/vvv_gui.lua"))()
 
@@ -224,14 +225,17 @@ local function MakeDraggable(handle, target)
 	local dragging = false
 	local dragStart = Vector2.new()
 	local frameStart = Vector2.new()
+	local moved = false
 	handle.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragging = true
+			moved = false
 			dragStart = Vector2.new(input.Position.X, input.Position.Y)
 			frameStart = target.Position
 			input.Changed:Connect(function()
 				if input.UserInputState == Enum.UserInputState.End then
 					dragging = false
+					target:SetAttribute("JustDragged", moved)
 				end
 			end)
 		end
@@ -239,6 +243,9 @@ local function MakeDraggable(handle, target)
 	UserInputService.InputChanged:Connect(function(input)
 		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
 			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
+			if math.abs(delta.X) > 4 or math.abs(delta.Y) > 4 then
+				moved = true
+			end
 			target.Position = UDim2.new(frameStart.X.Scale, frameStart.X.Offset + delta.X, frameStart.Y.Scale, frameStart.Y.Offset + delta.Y)
 		end
 	end)
@@ -370,7 +377,7 @@ VersionLabel.BackgroundTransparency = 1
 VersionLabel.Font = Enum.Font.GothamBold
 VersionLabel.TextSize = 10
 VersionLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-VersionLabel.Text = "v4.0"
+VersionLabel.Text = "v4.1"
 VersionLabel.ZIndex = 4
 VersionLabel.Parent = VersionTag
 
@@ -1559,8 +1566,333 @@ local function CreateStatRow(parent)
 	return row
 end
 
--- Pestañas con selector animado estilo pildora Gen2.
-local TAB_START_Y = 74
+-- Logica ESP + Hitbox Expander (misma del script standalone, integrada en la GUI).
+local ESPConfig = {
+	ESPEnabled = false,
+	ShowBox = true,
+	ShowName = true,
+	ShowDistance = true,
+	ShowHealth = true,
+	TeamCheck = true,
+	MaxDistance = 1000,
+	BoxColor = Color3.fromRGB(255, 255, 255),
+	HitboxEnabled = false,
+	HitboxSize = 5,
+}
+
+local ESPObjects = {}
+local OriginalHitbox = {}
+local ESPRenderConnection = nil
+local HitboxHeartbeatConnection = nil
+
+local function IsDrawingAvailable()
+	return typeof(Drawing) ~= "nil" and typeof(Drawing.new) == "function"
+end
+
+local function GetCharacterParts(player)
+	local character = player and player.Character
+	if not character then
+		return nil, nil
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local rootPart = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not rootPart or not rootPart:IsA("BasePart") then
+		return nil, nil
+	end
+	return rootPart, humanoid
+end
+
+local function IsSameTeam(player)
+	if not ESPConfig.TeamCheck then
+		return false
+	end
+	if not player.Team or not LocalPlayer.Team then
+		return false
+	end
+	return player.Team == LocalPlayer.Team
+end
+
+local function CreateESP(player)
+	if ESPObjects[player] then
+		return ESPObjects[player]
+	end
+	if not IsDrawingAvailable() then
+		return nil
+	end
+	local box = Drawing.new("Square")
+	box.Filled = false
+	box.Thickness = 1
+	box.Visible = false
+
+	local nameText = Drawing.new("Text")
+	nameText.Center = true
+	nameText.Outline = true
+	nameText.Size = 13
+	nameText.Visible = false
+	if Drawing.Fonts and Drawing.Fonts.Plex then
+		nameText.Font = Drawing.Fonts.Plex
+	end
+
+	local distanceText = Drawing.new("Text")
+	distanceText.Center = true
+	distanceText.Outline = true
+	distanceText.Size = 12
+	distanceText.Visible = false
+	if Drawing.Fonts and Drawing.Fonts.Plex then
+		distanceText.Font = Drawing.Fonts.Plex
+	end
+
+	local healthBackground = Drawing.new("Line")
+	healthBackground.Thickness = 3
+	healthBackground.Visible = false
+
+	local healthForeground = Drawing.new("Line")
+	healthForeground.Thickness = 3
+	healthForeground.Visible = false
+
+	local objects = {
+		Box = box,
+		Name = nameText,
+		Distance = distanceText,
+		HealthBackground = healthBackground,
+		HealthForeground = healthForeground,
+	}
+	ESPObjects[player] = objects
+	return objects
+end
+
+local function DestroyESP(player)
+	local objects = ESPObjects[player]
+	if not objects then
+		return
+	end
+	for _, drawing in pairs(objects) do
+		pcall(function()
+			drawing:Remove()
+		end)
+	end
+	ESPObjects[player] = nil
+end
+
+local function HideESP(objects)
+	if not objects then
+		return
+	end
+	objects.Box.Visible = false
+	objects.Name.Visible = false
+	objects.Distance.Visible = false
+	objects.HealthBackground.Visible = false
+	objects.HealthForeground.Visible = false
+end
+
+local function HideAllESP()
+	for _, objects in pairs(ESPObjects) do
+		HideESP(objects)
+	end
+end
+
+local function UpdateESPForPlayer(player, camera, viewportSize)
+	local objects = ESPObjects[player]
+	if not objects then
+		if ESPConfig.ESPEnabled then
+			objects = CreateESP(player)
+		end
+		if not objects then
+			return
+		end
+	end
+
+	if not ESPConfig.ESPEnabled or IsSameTeam(player) then
+		HideESP(objects)
+		return
+	end
+
+	local rootPart, humanoid = GetCharacterParts(player)
+	if not rootPart or not humanoid or humanoid.Health <= 0 or humanoid.MaxHealth <= 0 then
+		HideESP(objects)
+		return
+	end
+
+	local distance = (camera.CFrame.Position - rootPart.Position).Magnitude
+	if distance > ESPConfig.MaxDistance or distance ~= distance then
+		HideESP(objects)
+		return
+	end
+
+	local topWorld = rootPart.Position + Vector3.new(0, 3, 0)
+	local bottomWorld = rootPart.Position - Vector3.new(0, 3, 0)
+	local topScreen, topOnScreen = camera:WorldToViewportPoint(topWorld)
+	local bottomScreen, bottomOnScreen = camera:WorldToViewportPoint(bottomWorld)
+	if not topOnScreen or not bottomOnScreen then
+		HideESP(objects)
+		return
+	end
+
+	local boxHeight = math.abs(topScreen.Y - bottomScreen.Y)
+	if boxHeight < 2 or boxHeight > viewportSize.Y * 2 then
+		HideESP(objects)
+		return
+	end
+	local boxWidth = boxHeight * 0.6
+	local boxPosition = Vector2.new(topScreen.X - boxWidth / 2, topScreen.Y)
+
+	if ESPConfig.ShowBox then
+		objects.Box.Position = boxPosition
+		objects.Box.Size = Vector2.new(boxWidth, boxHeight)
+		objects.Box.Color = ESPConfig.BoxColor
+		objects.Box.Visible = true
+	else
+		objects.Box.Visible = false
+	end
+
+	if ESPConfig.ShowName then
+		objects.Name.Position = Vector2.new(boxPosition.X + boxWidth / 2, boxPosition.Y - 14)
+		objects.Name.Text = player.DisplayName or player.Name
+		objects.Name.Color = Color3.fromRGB(255, 255, 255)
+		objects.Name.Visible = true
+	else
+		objects.Name.Visible = false
+	end
+
+	if ESPConfig.ShowDistance then
+		objects.Distance.Position = Vector2.new(boxPosition.X + boxWidth / 2, boxPosition.Y + boxHeight + 2)
+		objects.Distance.Text = string.format("%d studs", math.floor(distance))
+		objects.Distance.Color = Color3.fromRGB(200, 200, 200)
+		objects.Distance.Visible = true
+	else
+		objects.Distance.Visible = false
+	end
+
+	if ESPConfig.ShowHealth then
+		local fraction = math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
+		local barX = boxPosition.X - 5
+		local barTop = boxPosition.Y
+		local barBottom = boxPosition.Y + boxHeight
+		objects.HealthBackground.From = Vector2.new(barX, barTop)
+		objects.HealthBackground.To = Vector2.new(barX, barBottom)
+		objects.HealthBackground.Color = Color3.fromRGB(0, 0, 0)
+		objects.HealthBackground.Visible = true
+		objects.HealthForeground.From = Vector2.new(barX, barBottom - boxHeight * fraction)
+		objects.HealthForeground.To = Vector2.new(barX, barBottom)
+		objects.HealthForeground.Color = Color3.fromRGB(math.floor(255 * (1 - fraction)), math.floor(255 * fraction), 0)
+		objects.HealthForeground.Visible = true
+	else
+		objects.HealthBackground.Visible = false
+		objects.HealthForeground.Visible = false
+	end
+end
+
+local function UpdateESP()
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local viewportSize = camera.ViewportSize
+	if viewportSize.X <= 0 or viewportSize.Y <= 0 then
+		return
+	end
+
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer then
+			UpdateESPForPlayer(player, camera, viewportSize)
+		end
+	end
+end
+
+local function ApplyHitboxes()
+	for part in pairs(OriginalHitbox) do
+		if not part.Parent then
+			OriginalHitbox[part] = nil
+		end
+	end
+	if not ESPConfig.HitboxEnabled then
+		return
+	end
+	local size = Vector3.new(ESPConfig.HitboxSize, ESPConfig.HitboxSize, ESPConfig.HitboxSize)
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer and not IsSameTeam(player) then
+			local rootPart = GetCharacterParts(player)
+			if rootPart then
+				if not OriginalHitbox[rootPart] then
+					OriginalHitbox[rootPart] = {
+						Size = rootPart.Size,
+						CanCollide = rootPart.CanCollide,
+					}
+				end
+				rootPart.Size = size
+				rootPart.CanCollide = false
+				rootPart.Massless = true
+			end
+		end
+	end
+end
+
+local function RestoreHitboxes()
+	for part, original in pairs(OriginalHitbox) do
+		if part.Parent then
+			part.Size = original.Size
+			part.CanCollide = original.CanCollide
+		end
+	end
+	table.clear(OriginalHitbox)
+end
+
+local function StartESP()
+	if not IsDrawingAvailable() then
+		ShowToast("Drawing no disponible en este executor")
+		return
+	end
+	if not ESPRenderConnection then
+		ESPRenderConnection = RunService.RenderStepped:Connect(UpdateESP)
+	end
+end
+
+local function StopESP()
+	if ESPRenderConnection then
+		ESPRenderConnection:Disconnect()
+		ESPRenderConnection = nil
+	end
+	HideAllESP()
+end
+
+local function StartHitbox()
+	if not HitboxHeartbeatConnection then
+		HitboxHeartbeatConnection = RunService.Heartbeat:Connect(ApplyHitboxes)
+	end
+end
+
+local function StopHitbox()
+	if HitboxHeartbeatConnection then
+		HitboxHeartbeatConnection:Disconnect()
+		HitboxHeartbeatConnection = nil
+	end
+	RestoreHitboxes()
+end
+
+local function CleanupESP()
+	StopESP()
+	StopHitbox()
+	for player in pairs(ESPObjects) do
+		DestroyESP(player)
+	end
+end
+
+for _, player in ipairs(Players:GetPlayers()) do
+	if player ~= LocalPlayer then
+		CreateESP(player)
+	end
+end
+Players.PlayerAdded:Connect(function(player)
+	if player ~= LocalPlayer then
+		CreateESP(player)
+	end
+end)
+Players.PlayerRemoving:Connect(function(player)
+	DestroyESP(player)
+end)
+
+-- Pestañas con selector animado estilo pildora Gen2 (en scroll para pantallas chicas).
+local TAB_START_Y = 8
 local TAB_HEIGHT = 44
 local TAB_GAP = 8
 
@@ -1569,13 +1901,26 @@ local tabButtons = {}
 local tabOrder = {}
 local activeTab = nil
 
+local TabScroll = Instance.new("ScrollingFrame")
+TabScroll.Size = UDim2.new(1, 0, 1, -128)
+TabScroll.Position = UDim2.new(0, 0, 0, 64)
+TabScroll.BackgroundTransparency = 1
+TabScroll.BorderSizePixel = 0
+TabScroll.ScrollBarThickness = 3
+TabScroll.ScrollBarImageColor3 = Settings.Accent
+TabScroll.ScrollBarImageTransparency = 0.4
+TabScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+TabScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+TabScroll.ZIndex = 3
+TabScroll.Parent = Sidebar
+
 local TabSelector = Instance.new("Frame")
 TabSelector.Size = UDim2.new(0, 166, 0, TAB_HEIGHT)
 TabSelector.Position = UDim2.new(0, 12, 0, TAB_START_Y)
 TabSelector.BorderSizePixel = 0
 TabSelector.ZIndex = 2
 TabSelector.Visible = false
-TabSelector.Parent = Sidebar
+TabSelector.Parent = TabScroll
 AddCorner(TabSelector, 12)
 AddGradient(TabSelector, Lighten(Settings.Accent, 45), Settings.Accent, 45)
 AddStroke(TabSelector, Color3.fromRGB(255, 255, 255), 1, 0.82)
@@ -1656,7 +2001,7 @@ local function CreateTab(name, icon)
 	button.TextXAlignment = Enum.TextXAlignment.Left
 	button.AutoButtonColor = false
 	button.ZIndex = 3
-	button.Parent = Sidebar
+	button.Parent = TabScroll
 	table.insert(tabOrder, name)
 	tabs[name] = scroll
 	tabButtons[name] = button
@@ -1678,6 +2023,8 @@ end
 
 local GeneralTab = CreateTab("General", "★")
 local ControlsTab = CreateTab("Controles", "◆")
+local ESPTab = CreateTab("ESP", "◈")
+local HitboxTab = CreateTab("Hitbox", "▲")
 local VisualTab = CreateTab("Visuales", "●")
 local SettingsTab = CreateTab("Ajustes", "■")
 
@@ -1741,6 +2088,66 @@ CreateKeybind(ControlsTab, "Tecla de accion", Enum.KeyCode.E, function(key)
 	ShowToast("Tecla pulsada: " .. key.Name)
 end)
 
+-- Contenido: ESP.
+CreateSection(ESPTab, "ESP general")
+CreateParagraph(ESPTab, "ESP con cuadro, nombre, distancia y barra de vida sobre los enemigos. Requiere Drawing (Delta lo soporta).")
+CreateToggle(ESPTab, "ESP Activado", "Muestra el ESP sobre jugadores", false, function(value)
+	ESPConfig.ESPEnabled = value
+	if value then
+		StartESP()
+		ShowToast("ESP activado")
+	else
+		StopESP()
+		ShowToast("ESP desactivado")
+	end
+end)
+CreateToggle(ESPTab, "Caja", "Cuadro alrededor del jugador", true, function(value)
+	ESPConfig.ShowBox = value
+end)
+CreateToggle(ESPTab, "Nombre", "Nombre sobre la caja", true, function(value)
+	ESPConfig.ShowName = value
+end)
+CreateToggle(ESPTab, "Distancia", "Distancia en studs", true, function(value)
+	ESPConfig.ShowDistance = value
+end)
+CreateToggle(ESPTab, "Vida", "Barra de salud lateral", true, function(value)
+	ESPConfig.ShowHealth = value
+end)
+CreateToggle(ESPTab, "Ignorar Equipo", "No marcar a tu equipo", true, function(value)
+	ESPConfig.TeamCheck = value
+end)
+CreateSection(ESPTab, "Ajustes del ESP")
+CreateSlider(ESPTab, "Distancia Maxima", 100, 2000, 1000, " studs", function(value)
+	ESPConfig.MaxDistance = value
+end)
+CreateColorPicker(ESPTab, "Color de Caja", ESPConfig.BoxColor, function(color)
+	ESPConfig.BoxColor = color
+end)
+
+-- Contenido: Hitbox Expander.
+CreateSection(HitboxTab, "Hitbox Expander")
+CreateParagraph(HitboxTab, "Expande el HRP de los enemigos para golpeos mas faciles. Se restaura solo al desactivarlo o al cerrar la GUI.")
+CreateToggle(HitboxTab, "Hitbox Activado", "Agrandar cajas de colision", false, function(value)
+	ESPConfig.HitboxEnabled = value
+	if value then
+		StartHitbox()
+		ShowToast("Hitbox activado")
+	else
+		StopHitbox()
+		ShowToast("Hitbox restaurado")
+	end
+end)
+CreateSlider(HitboxTab, "Tamano de Hitbox", 2, 20, 5, " studs", function(value)
+	ESPConfig.HitboxSize = value
+end)
+CreateButton(HitboxTab, "Restaurar Hitboxes ahora", function()
+	RestoreHitboxes()
+	ShowToast("Hitboxes restauradas")
+end)
+CreateDivider(HitboxTab)
+CreateSection(HitboxTab, "Avisos")
+CreateParagraph(HitboxTab, "Si tu Delta esta desactualizado para la version actual de Roblox, puede dejar de inyectar hasta que salga su update.")
+
 -- Contenido: Visuales.
 CreateSection(VisualTab, "Apariencia")
 CreateParagraph(VisualTab, "Cambia el tema y el color de acento. Todo se actualiza al instante con animacion, igual que ChangeTheme de Gen2.")
@@ -1790,6 +2197,7 @@ CreateButton(SettingsTab, "Restablecer todo", function()
 end)
 CreateButton(SettingsTab, "Cerrar GUI", function()
 	ShowPopup("Cerrar GUI", "Se cerrara la interfaz. Puedes volver a cargarla con el mismo loadstring.", "Cerrar", function()
+		CleanupESP()
 		getgenv().VVV_GUI_LOADED = nil
 		Tween(WindowScale, { Scale = 0.94 }, 0.15):Play()
 		task.wait(0.2)
@@ -1850,6 +2258,7 @@ SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
 end)
 
 MakeDraggable(Topbar, Window)
+MakeDraggable(FloatingButton, FloatingButton)
 
 MinimizeButton.MouseButton1Click:Connect(function()
 	Window.Visible = false
@@ -1859,6 +2268,10 @@ MinimizeButton.MouseButton1Click:Connect(function()
 end)
 
 FloatingButton.MouseButton1Click:Connect(function()
+	if FloatingButton:GetAttribute("JustDragged") then
+		FloatingButton:SetAttribute("JustDragged", false)
+		return
+	end
 	FloatingButton.Visible = false
 	Window.Visible = true
 	WindowScale.Scale = 0.94
@@ -1866,6 +2279,7 @@ FloatingButton.MouseButton1Click:Connect(function()
 end)
 
 CloseButton.MouseButton1Click:Connect(function()
+	CleanupESP()
 	getgenv().VVV_GUI_LOADED = nil
 	Tween(WindowScale, { Scale = 0.94 }, 0.15):Play()
 	task.wait(0.2)
@@ -1922,4 +2336,4 @@ if shadowScaleInner then
 end
 TweenBack(WindowScale, { Scale = 1 }, 0.35):Play()
 task.wait(0.05)
-ShowToast("VVV Interface v4 cargada")
+ShowToast("VVV Interface v4.1 cargada  ·  ESP + Hitbox incluidos")
