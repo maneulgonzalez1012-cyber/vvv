@@ -82,6 +82,7 @@ local ESPConfig = {
 	BoxColor = Color3.fromRGB(255, 255, 255),
 	HitboxEnabled = false,
 	HitboxSize = 5,
+	HitboxVisible = true,
 }
 
 -- ============================================================
@@ -95,6 +96,7 @@ local ESPContainer = nil
 local OriginalHitbox = {}
 local ESPRenderConnection = nil
 local HitboxHeartbeatConnection = nil
+local HitboxRenderConnection = nil
 local HotkeyConnection = nil
 
 local function GetESPParent()
@@ -378,15 +380,32 @@ local function ApplyHitboxes()
 		if player ~= LocalPlayer and not IsSameTeam(player) then
 			local rootPart = GetCharacterParts(player)
 			if rootPart then
-				if not OriginalHitbox[rootPart] then
-					OriginalHitbox[rootPart] = {
+				local entry = OriginalHitbox[rootPart]
+				if not entry then
+					-- Guarda TODAS las propiedades originales antes de tocar nada.
+					entry = {
 						Size = rootPart.Size,
 						CanCollide = rootPart.CanCollide,
+						Massless = rootPart.Massless,
+						Transparency = rootPart.Transparency,
+						Color = rootPart.Color,
+						Material = rootPart.Material,
 					}
+					OriginalHitbox[rootPart] = entry
 				end
 				rootPart.Size = size
 				rootPart.CanCollide = false
 				rootPart.Massless = true
+				if ESPConfig.HitboxVisible then
+					-- Caja roja neón: prueba visual de que el tamano aplica.
+					rootPart.Transparency = 0.4
+					rootPart.Color = Color3.fromRGB(255, 60, 60)
+					rootPart.Material = Enum.Material.Neon
+				else
+					rootPart.Transparency = entry.Transparency
+					rootPart.Color = entry.Color
+					rootPart.Material = entry.Material
+				end
 				applied = applied + 1
 			end
 		end
@@ -397,8 +416,14 @@ end
 local function RestoreHitboxes()
 	for part, original in pairs(OriginalHitbox) do
 		if part.Parent then
-			part.Size = original.Size
-			part.CanCollide = original.CanCollide
+			pcall(function()
+				part.Size = original.Size
+				part.CanCollide = original.CanCollide
+				part.Massless = original.Massless
+				part.Transparency = original.Transparency
+				part.Color = original.Color
+				part.Material = original.Material
+			end)
 		end
 	end
 	table.clear(OriginalHitbox)
@@ -440,12 +465,21 @@ local function StopESP()
 end
 
 local function StartHitbox()
+	-- Se aplica en RenderStepped (como los expanders clasicos) Y en Heartbeat
+	-- (tras la fisica): asi se re-aplica cada cuadro aunque el juego lo resetee.
+	if not HitboxRenderConnection then
+		HitboxRenderConnection = RunService.RenderStepped:Connect(SafeApplyHitboxes)
+	end
 	if not HitboxHeartbeatConnection then
 		HitboxHeartbeatConnection = RunService.Heartbeat:Connect(SafeApplyHitboxes)
 	end
 end
 
 local function StopHitbox()
+	if HitboxRenderConnection then
+		HitboxRenderConnection:Disconnect()
+		HitboxRenderConnection = nil
+	end
 	if HitboxHeartbeatConnection then
 		HitboxHeartbeatConnection:Disconnect()
 		HitboxHeartbeatConnection = nil
@@ -571,9 +605,16 @@ local function TestHitboxOnce()
 	end
 	local applied = result or 0
 	if applied > 0 then
-		Notify("Hitbox test", applied .. " HRP agrandados (prueba local). Usa Restaurar para volver.", 7)
+		Notify("Hitbox test", applied .. " HRP agrandados y en rojo. Se restauran solos en 3 s.", 7)
 	else
 		Notify("Hitbox test", "0 HRP. ¿Hay enemigos con personaje?", 6)
+	end
+	if not previous then
+		task.delay(3, function()
+			if not ESPConfig.HitboxEnabled then
+				RestoreHitboxes()
+			end
+		end)
 	end
 	print("[VVV] TestHitbox applied = " .. tostring(applied))
 end
@@ -740,6 +781,7 @@ local buildOk, buildErr = xpcall(function()
 				ESPConfig.HitboxEnabled = value
 				if value then
 					StartHitbox()
+					SafeApplyHitboxes()
 				else
 					StopHitbox()
 				end
@@ -756,6 +798,18 @@ local buildOk, buildErr = xpcall(function()
 			flag = "HitboxSize",
 			callback = function(value)
 				ESPConfig.HitboxSize = value
+			end,
+		})
+	end)
+	Try("Hitbox visible toggle", function()
+		HitboxTab:CreateToggle({
+			name = "Ver Hitbox",
+			description = "Caja roja neón para confirmar que aplica",
+			value = true,
+			flag = "HitboxVisible",
+			callback = function(value)
+				ESPConfig.HitboxVisible = value
+				SafeApplyHitboxes()
 			end,
 		})
 	end)
