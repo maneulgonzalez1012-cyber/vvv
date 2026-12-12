@@ -1,6 +1,7 @@
 -- VVV | ESP + Hitbox Expander (Rayfield Gen2)
--- Interfaz: Rayfield Gen2 oficial. Logica ESP/Hitbox propia, sin offsets inventados.
--- Incluye diagnostico: 3 botones de prueba en Ajustes que reportan que falla.
+-- ESP UNIVERSAL: Highlight + BillboardGui (instancias estandar de Roblox).
+-- No usa Drawing ni APIs del executor: funciona en cualquier executor si o si.
+-- Hitbox: cambio de propiedades del HRP (igual de universal).
 -- Loadstring:
 -- loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/13c29f42-vvv/roblox/vvv_gui.lua"))()
 
@@ -83,27 +84,60 @@ local ESPConfig = {
 	HitboxSize = 5,
 }
 
+-- ============================================================
+-- ESP UNIVERSAL (Highlight + BillboardGui)
+-- Solo usa Instance.new y propiedades estandar: sin Drawing,
+-- sin gethui obligatorio, sin getcustomasset. Cualquier executor.
+-- ============================================================
+
 local ESPObjects = {}
+local ESPContainer = nil
 local OriginalHitbox = {}
 local ESPRenderConnection = nil
 local HitboxHeartbeatConnection = nil
 local HotkeyConnection = nil
 
-local function IsDrawingAvailable()
-	return typeof(Drawing) ~= "nil" and typeof(Drawing.new) == "function"
+local function GetESPParent()
+	if gethui then
+		local ok, result = pcall(gethui)
+		if ok and result then
+			return result
+		end
+	end
+	local CoreGui = game:GetService("CoreGui")
+	local ok = pcall(function()
+		local test = Instance.new("ScreenGui")
+		test.Parent = CoreGui
+		test:Destroy()
+	end)
+	if ok then
+		return CoreGui
+	end
+	return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local function EnsureContainer()
+	if ESPContainer and ESPContainer.Parent then
+		return ESPContainer
+	end
+	ESPContainer = Instance.new("ScreenGui")
+	ESPContainer.Name = "VVV_ESP_CONTAINER"
+	ESPContainer.ResetOnSpawn = false
+	ESPContainer.Parent = GetESPParent()
+	return ESPContainer
 end
 
 local function GetCharacterParts(player)
 	local character = player and player.Character
 	if not character then
-		return nil, nil
+		return nil, nil, nil
 	end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local rootPart = character:FindFirstChild("HumanoidRootPart")
 	if not humanoid or not rootPart or not rootPart:IsA("BasePart") then
-		return nil, nil
+		return nil, nil, nil
 	end
-	return rootPart, humanoid
+	return rootPart, humanoid, character
 end
 
 local function IsSameTeam(player)
@@ -116,50 +150,89 @@ local function IsSameTeam(player)
 	return player.Team == LocalPlayer.Team
 end
 
+local function AddRound(obj, radius)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, radius)
+	corner.Parent = obj
+end
+
 local function CreateESP(player)
 	if ESPObjects[player] then
 		return ESPObjects[player]
 	end
-	if not IsDrawingAvailable() then
-		return nil
-	end
-	local box = Drawing.new("Square")
-	box.Filled = false
-	box.Thickness = 1
-	box.Visible = false
+	local container = EnsureContainer()
 
-	local nameText = Drawing.new("Text")
-	nameText.Center = true
-	nameText.Outline = true
-	nameText.Size = 13
-	nameText.Visible = false
-	if Drawing.Fonts and Drawing.Fonts.Plex then
-		nameText.Font = Drawing.Fonts.Plex
-	end
+	-- Caja: Highlight estandar de Roblox ( AlwaysOnTop = visible a traves de paredes ).
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "VVV_Highlight"
+	highlight.FillColor = ESPConfig.BoxColor
+	highlight.OutlineColor = ESPConfig.BoxColor
+	highlight.FillTransparency = 0.72
+	highlight.OutlineTransparency = 0
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	highlight.Enabled = false
+	highlight.Parent = container
 
-	local distanceText = Drawing.new("Text")
-	distanceText.Center = true
-	distanceText.Outline = true
-	distanceText.Size = 12
-	distanceText.Visible = false
-	if Drawing.Fonts and Drawing.Fonts.Plex then
-		distanceText.Font = Drawing.Fonts.Plex
-	end
+	-- Etiqueta: BillboardGui estandar (nombre + distancia + barra de vida).
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "VVV_Billboard"
+	billboard.Size = UDim2.new(0, 150, 0, 54)
+	billboard.StudsOffset = Vector3.new(0, 3.5, 0)
+	billboard.AlwaysOnTop = true
+	billboard.MaxDistance = ESPConfig.MaxDistance
+	billboard.Enabled = false
+	billboard.Parent = container
 
-	local healthBackground = Drawing.new("Line")
-	healthBackground.Thickness = 3
-	healthBackground.Visible = false
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Name = "NameLabel"
+	nameLabel.Size = UDim2.new(1, 0, 0, 17)
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Font = Enum.Font.GothamBold
+	nameLabel.TextSize = 14
+	nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	nameLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	nameLabel.TextStrokeTransparency = 0.35
+	nameLabel.Text = player.DisplayName or player.Name
+	nameLabel.Parent = billboard
 
-	local healthForeground = Drawing.new("Line")
-	healthForeground.Thickness = 3
-	healthForeground.Visible = false
+	local distanceLabel = Instance.new("TextLabel")
+	distanceLabel.Name = "DistanceLabel"
+	distanceLabel.Position = UDim2.new(0, 0, 0, 17)
+	distanceLabel.Size = UDim2.new(1, 0, 0, 13)
+	distanceLabel.BackgroundTransparency = 1
+	distanceLabel.Font = Enum.Font.Gotham
+	distanceLabel.TextSize = 12
+	distanceLabel.TextColor3 = Color3.fromRGB(225, 225, 230)
+	distanceLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	distanceLabel.TextStrokeTransparency = 0.5
+	distanceLabel.Text = ""
+	distanceLabel.Parent = billboard
+
+	local healthBG = Instance.new("Frame")
+	healthBG.Name = "HealthBG"
+	healthBG.Position = UDim2.new(0, 0, 0, 34)
+	healthBG.Size = UDim2.new(1, 0, 0, 8)
+	healthBG.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+	healthBG.BackgroundTransparency = 0.25
+	healthBG.BorderSizePixel = 0
+	healthBG.Parent = billboard
+	AddRound(healthBG, 4)
+
+	local healthFill = Instance.new("Frame")
+	healthFill.Name = "HealthFill"
+	healthFill.Size = UDim2.new(1, 0, 1, 0)
+	healthFill.BackgroundColor3 = Color3.fromRGB(0, 200, 80)
+	healthFill.BorderSizePixel = 0
+	healthFill.Parent = healthBG
+	AddRound(healthFill, 4)
 
 	local objects = {
-		Box = box,
-		Name = nameText,
-		Distance = distanceText,
-		HealthBackground = healthBackground,
-		HealthForeground = healthForeground,
+		Highlight = highlight,
+		Billboard = billboard,
+		Name = nameLabel,
+		Distance = distanceLabel,
+		HealthBG = healthBG,
+		HealthFill = healthFill,
 	}
 	ESPObjects[player] = objects
 	return objects
@@ -170,11 +243,12 @@ local function DestroyESP(player)
 	if not objects then
 		return
 	end
-	for _, drawing in pairs(objects) do
-		pcall(function()
-			drawing:Remove()
-		end)
-	end
+	pcall(function()
+		objects.Highlight:Destroy()
+	end)
+	pcall(function()
+		objects.Billboard:Destroy()
+	end)
 	ESPObjects[player] = nil
 end
 
@@ -182,11 +256,10 @@ local function HideESP(objects)
 	if not objects then
 		return
 	end
-	objects.Box.Visible = false
-	objects.Name.Visible = false
-	objects.Distance.Visible = false
-	objects.HealthBackground.Visible = false
-	objects.HealthForeground.Visible = false
+	objects.Highlight.Enabled = false
+	objects.Highlight.Adornee = nil
+	objects.Billboard.Enabled = false
+	objects.Billboard.Adornee = nil
 end
 
 local function HideAllESP()
@@ -195,11 +268,19 @@ local function HideAllESP()
 	end
 end
 
--- Devuelve true si dibujo algo para este jugador (util para diagnostico).
-local function UpdateESPForPlayer(player, camera, viewportSize)
+-- Devuelve true si mostro algo a este jugador (para diagnostico).
+local function UpdateESPForPlayer(player, camera)
 	local objects = ESPObjects[player]
+
+	-- Si las instancias fueron destruidas (p. ej. el contenedor), se recrean.
+	if objects and (not objects.Highlight.Parent or not objects.Billboard.Parent) then
+		ESPObjects[player] = nil
+		objects = nil
+	end
+
+	local rootPart, humanoid, character = GetCharacterParts(player)
 	if not objects then
-		if ESPConfig.ESPEnabled then
+		if ESPConfig.ESPEnabled and character then
 			objects = CreateESP(player)
 		end
 		if not objects then
@@ -207,109 +288,79 @@ local function UpdateESPForPlayer(player, camera, viewportSize)
 		end
 	end
 
-	if not ESPConfig.ESPEnabled or IsSameTeam(player) then
+	local shouldShow = ESPConfig.ESPEnabled
+		and character ~= nil
+		and rootPart ~= nil
+		and humanoid ~= nil
+		and humanoid.Health > 0
+		and humanoid.MaxHealth > 0
+		and not IsSameTeam(player)
+
+	local distance = 0
+	if rootPart then
+		distance = (camera.CFrame.Position - rootPart.Position).Magnitude
+		if distance ~= distance or distance > ESPConfig.MaxDistance then
+			shouldShow = false
+		end
+	end
+
+	if not shouldShow then
 		HideESP(objects)
 		return false
 	end
 
-	local rootPart, humanoid = GetCharacterParts(player)
-	if not rootPart or not humanoid or humanoid.Health <= 0 or humanoid.MaxHealth <= 0 then
-		HideESP(objects)
-		return false
-	end
+	-- Caja (Highlight).
+	objects.Highlight.Enabled = ESPConfig.ShowBox
+	objects.Highlight.Adornee = character
+	objects.Highlight.FillColor = ESPConfig.BoxColor
+	objects.Highlight.OutlineColor = ESPConfig.BoxColor
 
-	local distance = (camera.CFrame.Position - rootPart.Position).Magnitude
-	if distance > ESPConfig.MaxDistance or distance ~= distance then
-		HideESP(objects)
-		return false
-	end
+	-- Etiqueta (BillboardGui).
+	local head = character:FindFirstChild("Head") or rootPart
+	objects.Billboard.Adornee = head
+	objects.Billboard.MaxDistance = ESPConfig.MaxDistance
+	objects.Billboard.Enabled = true
 
-	local topWorld = rootPart.Position + Vector3.new(0, 3, 0)
-	local bottomWorld = rootPart.Position - Vector3.new(0, 3, 0)
-	local topScreen, topOnScreen = camera:WorldToViewportPoint(topWorld)
-	local bottomScreen, bottomOnScreen = camera:WorldToViewportPoint(bottomWorld)
-	if not topOnScreen or not bottomOnScreen then
-		HideESP(objects)
-		return false
-	end
+	objects.Name.Visible = ESPConfig.ShowName
+	objects.Name.Text = player.DisplayName or player.Name
 
-	local boxHeight = math.abs(topScreen.Y - bottomScreen.Y)
-	if boxHeight < 2 or boxHeight > viewportSize.Y * 2 then
-		HideESP(objects)
-		return false
-	end
-	local boxWidth = boxHeight * 0.6
-	local boxPosition = Vector2.new(topScreen.X - boxWidth / 2, topScreen.Y)
+	objects.Distance.Visible = ESPConfig.ShowDistance
+	objects.Distance.Text = string.format("%d studs", math.floor(distance))
 
-	if ESPConfig.ShowBox then
-		objects.Box.Position = boxPosition
-		objects.Box.Size = Vector2.new(boxWidth, boxHeight)
-		objects.Box.Color = ESPConfig.BoxColor
-		objects.Box.Visible = true
-	else
-		objects.Box.Visible = false
-	end
+	local fraction = math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
+	objects.HealthBG.Visible = ESPConfig.ShowHealth
+	objects.HealthFill.Size = UDim2.new(fraction, 0, 1, 0)
+	objects.HealthFill.BackgroundColor3 = Color3.fromRGB(
+		math.floor(255 * (1 - fraction)),
+		math.floor(255 * fraction),
+		0
+	)
 
-	if ESPConfig.ShowName then
-		objects.Name.Position = Vector2.new(boxPosition.X + boxWidth / 2, boxPosition.Y - 14)
-		objects.Name.Text = player.DisplayName or player.Name
-		objects.Name.Color = Color3.fromRGB(255, 255, 255)
-		objects.Name.Visible = true
-	else
-		objects.Name.Visible = false
-	end
-
-	if ESPConfig.ShowDistance then
-		objects.Distance.Position = Vector2.new(boxPosition.X + boxWidth / 2, boxPosition.Y + boxHeight + 2)
-		objects.Distance.Text = string.format("%d studs", math.floor(distance))
-		objects.Distance.Color = Color3.fromRGB(200, 200, 200)
-		objects.Distance.Visible = true
-	else
-		objects.Distance.Visible = false
-	end
-
-	if ESPConfig.ShowHealth then
-		local fraction = math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
-		local barX = boxPosition.X - 5
-		local barTop = boxPosition.Y
-		local barBottom = boxPosition.Y + boxHeight
-		objects.HealthBackground.From = Vector2.new(barX, barTop)
-		objects.HealthBackground.To = Vector2.new(barX, barBottom)
-		objects.HealthBackground.Color = Color3.fromRGB(0, 0, 0)
-		objects.HealthBackground.Visible = true
-		objects.HealthForeground.From = Vector2.new(barX, barBottom - boxHeight * fraction)
-		objects.HealthForeground.To = Vector2.new(barX, barBottom)
-		objects.HealthForeground.Color = Color3.fromRGB(math.floor(255 * (1 - fraction)), math.floor(255 * fraction), 0)
-		objects.HealthForeground.Visible = true
-	else
-		objects.HealthBackground.Visible = false
-		objects.HealthForeground.Visible = false
-	end
-
-	return objects.Box.Visible or objects.Name.Visible or objects.Distance.Visible
+	return true
 end
 
--- Devuelve cuantas cajas dibujo en este cuadro.
+-- Devuelve cuantos jugadores se mostraron en este cuadro.
 local function UpdateESP()
 	local camera = workspace.CurrentCamera
 	if not camera then
 		return 0
 	end
-	local viewportSize = camera.ViewportSize
-	if viewportSize.X <= 0 or viewportSize.Y <= 0 then
-		return 0
-	end
+	EnsureContainer()
 
-	local drawn = 0
+	local shown = 0
 	for _, player in ipairs(Players:GetPlayers()) do
 		if player ~= LocalPlayer then
-			if UpdateESPForPlayer(player, camera, viewportSize) then
-				drawn = drawn + 1
+			if UpdateESPForPlayer(player, camera) then
+				shown = shown + 1
 			end
 		end
 	end
-	return drawn
+	return shown
 end
+
+-- ============================================================
+-- HITBOX EXPANDER (universal: cambio de propiedades del HRP)
+-- ============================================================
 
 -- Devuelve cuantos HRP toco en esta pasada.
 local function ApplyHitboxes()
@@ -353,7 +404,7 @@ local function RestoreHitboxes()
 	table.clear(OriginalHitbox)
 end
 
--- Conexiones protegidas: un error se reporta una vez en la consola y en la GUI.
+-- Conexiones protegidas: un error se reporta una vez en la consola.
 local ESPErrorReported = false
 local HitboxErrorReported = false
 
@@ -374,9 +425,6 @@ local function SafeApplyHitboxes()
 end
 
 local function StartESP()
-	if not IsDrawingAvailable() then
-		return false
-	end
 	if not ESPRenderConnection then
 		ESPRenderConnection = RunService.RenderStepped:Connect(SafeUpdateESP)
 	end
@@ -415,6 +463,12 @@ local function Cleanup()
 	for player in pairs(ESPObjects) do
 		DestroyESP(player)
 	end
+	if ESPContainer then
+		pcall(function()
+			ESPContainer:Destroy()
+		end)
+		ESPContainer = nil
+	end
 	getgenv().VVV_GEN2_LOADED = nil
 	getgenv().VVV_GUI_LOADED = nil
 end
@@ -437,25 +491,41 @@ local function Notify(title, content, duration)
 	end
 end
 
--- Diagnostico: prueban la logica sin depender de los interruptores.
+-- ============================================================
+-- DIAGNOSTICO: prueban la logica sin depender de los interruptores.
+-- ============================================================
+
 local function TestEnvironment()
 	local enemies = 0
 	local withChar = 0
 	for _, player in ipairs(Players:GetPlayers()) do
 		if player ~= LocalPlayer then
 			enemies = enemies + 1
-			local rootPart = GetCharacterParts(player)
-			if rootPart then
+			local _, _, character = GetCharacterParts(player)
+			if character then
 				withChar = withChar + 1
 			end
 		end
 	end
-	local drawing = IsDrawingAvailable()
-	local camera = workspace.CurrentCamera ~= nil
+
+	-- Prueba real: crear un Highlight y un BillboardGui, parentearlos y destruirlos.
+	local instanceTest = "OK"
+	local okTest = pcall(function()
+		local container = EnsureContainer()
+		local hl = Instance.new("Highlight")
+		hl.Parent = container
+		local bb = Instance.new("BillboardGui")
+		bb.Parent = container
+		hl:Destroy()
+		bb:Destroy()
+	end)
+	if not okTest then
+		instanceTest = "FALLO"
+	end
+
 	local msg = string.format(
-		"Drawing: %s | Camara: %s | Enemigos: %d | Con personaje: %d",
-		drawing and "OK" or "NO",
-		camera and "OK" or "NO",
+		"Highlight/Billboard: %s | Enemigos: %d | Con personaje: %d",
+		instanceTest,
 		enemies,
 		withChar
 	)
@@ -473,21 +543,20 @@ local function TestESPFrame()
 		Notify("ESP test", "Error interno: mira la consola.", 6)
 		return
 	end
-	local drawn = result or 0
-	if drawn > 0 then
-		Notify("ESP test", drawn .. " cajas dibujadas. Si las ves, Drawing funciona.", 6)
+	local shown = result or 0
+	if shown > 0 then
+		Notify("ESP test", shown .. " jugadores marcados (caja + etiqueta).", 6)
 	else
-		Notify("ESP test", "0 cajas. ¿Hay enemigos vivos y en pantalla?", 6)
+		Notify("ESP test", "0 marcados. ¿Hay enemigos vivos, no de tu equipo y en rango?", 6)
 	end
 	if not previous then
-		-- El ESP seguia apagado: deja ver las cajas 3 segundos y luego las oculta.
 		task.delay(3, function()
 			if not ESPConfig.ESPEnabled then
 				HideAllESP()
 			end
 		end)
 	end
-	print("[VVV] TestESP drawn = " .. tostring(drawn))
+	print("[VVV] TestESP shown = " .. tostring(shown))
 end
 
 local function TestHitboxOnce()
@@ -509,8 +578,11 @@ local function TestHitboxOnce()
 	print("[VVV] TestHitbox applied = " .. tostring(applied))
 end
 
--- Construccion de la UI: cada pieza se crea con pcall para que un fallo
--- concreto no deje la GUI a medias sin avisar.
+-- ============================================================
+-- CONSTRUCCION DE LA UI (Rayfield Gen2): cada pieza con pcall
+-- para que un fallo concreto no deje la GUI a medias sin avisar.
+-- ============================================================
+
 local buildErrors = {}
 
 local function Try(label, fn)
@@ -564,10 +636,7 @@ local buildOk, buildErr = xpcall(function()
 				print("[VVV] callback ESP = " .. tostring(value))
 				ESPConfig.ESPEnabled = value
 				if value then
-					local ok = StartESP()
-					if not ok then
-						Notify("ESP", "Drawing no disponible en este executor.", 5)
-					end
+					StartESP()
 				else
 					StopESP()
 				end
@@ -577,7 +646,7 @@ local buildOk, buildErr = xpcall(function()
 	Try("ESP box toggle", function()
 		ESPTab:CreateToggle({
 			name = "Caja",
-			description = "Cuadro alrededor del jugador",
+			description = "Resaltado alrededor del jugador",
 			value = true,
 			flag = "ShowBox",
 			callback = function(value)
@@ -588,7 +657,7 @@ local buildOk, buildErr = xpcall(function()
 	Try("ESP name toggle", function()
 		ESPTab:CreateToggle({
 			name = "Nombre",
-			description = "Nombre sobre la caja",
+			description = "Nombre sobre la cabeza",
 			value = true,
 			flag = "ShowName",
 			callback = function(value)
@@ -610,7 +679,7 @@ local buildOk, buildErr = xpcall(function()
 	Try("ESP health toggle", function()
 		ESPTab:CreateToggle({
 			name = "Vida",
-			description = "Barra de salud lateral",
+			description = "Barra de salud bajo el nombre",
 			value = true,
 			flag = "ShowHealth",
 			callback = function(value)
@@ -726,7 +795,7 @@ local buildOk, buildErr = xpcall(function()
 	Try("Settings test env", function()
 		SettingsTab:CreateButton({
 			name = "Verificar entorno",
-			description = "Reporta Drawing, camara, enemigos y personajes",
+			description = "Prueba crear Highlight/Billboard y cuenta enemigos",
 			callback = function()
 				TestEnvironment()
 			end,
@@ -735,7 +804,7 @@ local buildOk, buildErr = xpcall(function()
 	Try("Settings test esp", function()
 		SettingsTab:CreateButton({
 			name = "Probar ESP (1 cuadro)",
-			description = "Dibuja una vez y cuenta las cajas",
+			description = "Marca una vez y cuenta a cuantos jugadores",
 			callback = function()
 				TestESPFrame()
 			end,
@@ -819,13 +888,12 @@ for _, player in ipairs(Players:GetPlayers()) do
 	end
 end
 
--- Carga: aviso con estado del entorno.
+-- Carga: aviso con estado.
 local enemies = math.max(#Players:GetPlayers() - 1, 0)
-local drawingStatus = IsDrawingAvailable() and "OK" or "NO"
 Notify(
 	"VVV",
-	string.format("Gen2 cargado · Drawing: %s · Enemigos: %d · Tecla K oculta/muestra", drawingStatus, enemies),
+	string.format("ESP universal (Highlight+Billboard) listo · Enemigos: %d · Tecla K oculta/muestra", enemies),
 	7
 )
-print(string.format("[VVV] Gen2 cargado | Drawing: %s | Jugadores: %d | buildErrors: %d",
-	drawingStatus, #Players:GetPlayers(), #buildErrors))
+print(string.format("[VVV] Gen2 cargado | ESP: Highlight+Billboard (universal) | Jugadores: %d | buildErrors: %d",
+	#Players:GetPlayers(), #buildErrors))
