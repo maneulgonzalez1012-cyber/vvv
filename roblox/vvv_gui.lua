@@ -1,4 +1,4 @@
--- VVV | GUI propia (sin dependencias, sin ESP, sin Hitbox)
+-- VVV | GUI propia v2 (sin dependencias, sin ESP, sin Hitbox)
 -- Solo interfaz para probar. Funciona en Delta y en cualquier executor.
 -- Loadstring:
 -- loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/13c29f42-vvv/roblox/vvv_gui.lua"))()
@@ -6,18 +6,87 @@
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
 local LocalPlayer = Players.LocalPlayer
 
-local ACCENT = Color3.fromRGB(124, 58, 237)
-local ACCENT_LIGHT = Color3.fromRGB(167, 139, 250)
-local BG_WINDOW = Color3.fromRGB(16, 16, 20)
-local BG_TOPBAR = Color3.fromRGB(22, 22, 30)
-local BG_SIDEBAR = Color3.fromRGB(19, 19, 26)
-local BG_CARD = Color3.fromRGB(24, 24, 34)
-local BG_TRACK = Color3.fromRGB(45, 45, 58)
-local TEXT_MAIN = Color3.fromRGB(240, 240, 245)
-local TEXT_SUB = Color3.fromRGB(150, 150, 165)
-local STROKE_COLOR = Color3.fromRGB(55, 55, 70)
+local Themes = {
+	Oscuro = {
+		Window = Color3.fromRGB(16, 16, 20),
+		Topbar = Color3.fromRGB(22, 22, 30),
+		Sidebar = Color3.fromRGB(19, 19, 26),
+		Card = Color3.fromRGB(24, 24, 34),
+		Track = Color3.fromRGB(45, 45, 58),
+		TextMain = Color3.fromRGB(240, 240, 245),
+		TextSub = Color3.fromRGB(150, 150, 165),
+		Stroke = Color3.fromRGB(55, 55, 70),
+	},
+	Claro = {
+		Window = Color3.fromRGB(245, 245, 248),
+		Topbar = Color3.fromRGB(255, 255, 255),
+		Sidebar = Color3.fromRGB(235, 235, 240),
+		Card = Color3.fromRGB(255, 255, 255),
+		Track = Color3.fromRGB(210, 210, 220),
+		TextMain = Color3.fromRGB(20, 20, 28),
+		TextSub = Color3.fromRGB(100, 100, 115),
+		Stroke = Color3.fromRGB(200, 200, 215),
+	},
+	Violeta = {
+		Window = Color3.fromRGB(18, 14, 28),
+		Topbar = Color3.fromRGB(28, 20, 44),
+		Sidebar = Color3.fromRGB(22, 16, 36),
+		Card = Color3.fromRGB(30, 22, 50),
+		Track = Color3.fromRGB(60, 48, 95),
+		TextMain = Color3.fromRGB(240, 235, 255),
+		TextSub = Color3.fromRGB(170, 160, 200),
+		Stroke = Color3.fromRGB(80, 65, 120),
+	},
+	Azul = {
+		Window = Color3.fromRGB(12, 18, 28),
+		Topbar = Color3.fromRGB(18, 28, 44),
+		Sidebar = Color3.fromRGB(14, 22, 36),
+		Card = Color3.fromRGB(20, 32, 52),
+		Track = Color3.fromRGB(45, 65, 100),
+		TextMain = Color3.fromRGB(235, 242, 255),
+		TextSub = Color3.fromRGB(150, 170, 200),
+		Stroke = Color3.fromRGB(60, 85, 125),
+	},
+	Rosa = {
+		Window = Color3.fromRGB(28, 14, 22),
+		Topbar = Color3.fromRGB(44, 20, 34),
+		Sidebar = Color3.fromRGB(36, 16, 28),
+		Card = Color3.fromRGB(50, 24, 40),
+		Track = Color3.fromRGB(95, 50, 70),
+		TextMain = Color3.fromRGB(255, 235, 245),
+		TextSub = Color3.fromRGB(200, 160, 180),
+		Stroke = Color3.fromRGB(120, 70, 95),
+	},
+}
+
+local AccentPalette = {
+	Color3.fromRGB(124, 58, 237),
+	Color3.fromRGB(59, 130, 246),
+	Color3.fromRGB(16, 185, 129),
+	Color3.fromRGB(245, 158, 11),
+	Color3.fromRGB(239, 68, 68),
+	Color3.fromRGB(236, 72, 153),
+	Color3.fromRGB(6, 182, 212),
+	Color3.fromRGB(234, 179, 8),
+}
+
+local Settings = {
+	Theme = "Oscuro",
+	Accent = AccentPalette[1],
+	Animations = true,
+	Opacity = 100,
+	ToggleKey = Enum.KeyCode.K,
+}
+
+local AllCards = {}
+local AllMainLabels = {}
+local AllSubLabels = {}
+local AccentGradients = {}
+local AccentFills = {}
+local AccentButtons = {}
 
 if getgenv().VVV_GUI_LOADED then
 	warn("[VVV] GUI ya esta cargada.")
@@ -79,6 +148,7 @@ local function AddGradient(obj, colorA, colorB, rotation)
 	})
 	gradient.Rotation = rotation or 45
 	gradient.Parent = obj
+	table.insert(AccentGradients, gradient)
 	return gradient
 end
 
@@ -95,6 +165,14 @@ end
 local function Tween(obj, props, time)
 	local info = TweenInfo.new(time or 0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	return TweenService:Create(obj, info, props)
+end
+
+local function Lighten(color, amount)
+	return Color3.fromRGB(
+		math.clamp(math.floor(color.R * 255) + amount, 0, 255),
+		math.clamp(math.floor(color.G * 255) + amount, 0, 255),
+		math.clamp(math.floor(color.B * 255) + amount, 0, 255)
+	)
 end
 
 local function MakeDraggable(handle, target)
@@ -132,90 +210,108 @@ local Window = Instance.new("Frame")
 Window.Name = "Window"
 Window.AnchorPoint = Vector2.new(0.5, 0.5)
 Window.Position = UDim2.new(0.5, 0, 0.5, 0)
-Window.Size = UDim2.new(0.88, 0, 0.72, 0)
-Window.BackgroundColor3 = BG_WINDOW
+Window.Size = UDim2.new(0.9, 0, 0.74, 0)
+Window.BackgroundColor3 = Themes.Oscuro.Window
 Window.BorderSizePixel = 0
 Window.ClipsDescendants = true
 Window.Parent = ScreenGui
-AddCorner(Window, 14)
-AddStroke(Window, STROKE_COLOR, 1, 0.5)
-AddGradient(Window, Color3.fromRGB(22, 22, 28), BG_WINDOW, 90)
+AddCorner(Window, 16)
+AddStroke(Window, Themes.Oscuro.Stroke, 1, 0.5)
 
 local WindowScale = Instance.new("UIScale")
 WindowScale.Scale = 0.95
 WindowScale.Parent = Window
-Tween(WindowScale, { Scale = 1 }, 0.2):Play()
+Tween(WindowScale, { Scale = 1 }, 0.22):Play()
 
 local SizeConstraint = Instance.new("UISizeConstraint")
-SizeConstraint.MinSize = Vector2.new(420, 320)
-SizeConstraint.MaxSize = Vector2.new(620, 460)
+SizeConstraint.MinSize = Vector2.new(440, 340)
+SizeConstraint.MaxSize = Vector2.new(640, 480)
 SizeConstraint.Parent = Window
 
 local Topbar = Instance.new("Frame")
 Topbar.Name = "Topbar"
-Topbar.Size = UDim2.new(1, 0, 0, 48)
-Topbar.BackgroundColor3 = BG_TOPBAR
+Topbar.Size = UDim2.new(1, 0, 0, 52)
+Topbar.BackgroundColor3 = Themes.Oscuro.Topbar
 Topbar.BorderSizePixel = 0
 Topbar.Parent = Window
 
 local AccentDot = Instance.new("Frame")
-AccentDot.Size = UDim2.new(0, 10, 0, 10)
-AccentDot.Position = UDim2.new(0, 16, 0, 19)
-AccentDot.BackgroundColor3 = ACCENT
+AccentDot.Size = UDim2.new(0, 12, 0, 12)
+AccentDot.Position = UDim2.new(0, 16, 0, 20)
+AccentDot.BackgroundColor3 = Settings.Accent
 AccentDot.BorderSizePixel = 0
 AccentDot.Parent = Topbar
-AddCorner(AccentDot, 5)
-AddGradient(AccentDot, ACCENT_LIGHT, ACCENT, 45)
+AddCorner(AccentDot, 6)
+AddGradient(AccentDot, Lighten(Settings.Accent, 40), Settings.Accent, 45)
 
 local TitleLabel = Instance.new("TextLabel")
-TitleLabel.Size = UDim2.new(0, 200, 0, 20)
-TitleLabel.Position = UDim2.new(0, 34, 0, 6)
+TitleLabel.Size = UDim2.new(0, 220, 0, 22)
+TitleLabel.Position = UDim2.new(0, 36, 0, 6)
 TitleLabel.BackgroundTransparency = 1
 TitleLabel.Font = Enum.Font.GothamBold
-TitleLabel.TextSize = 16
-TitleLabel.TextColor3 = TEXT_MAIN
+TitleLabel.TextSize = 17
+TitleLabel.TextColor3 = Themes.Oscuro.TextMain
 TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
 TitleLabel.Text = "VVV  •  GUI"
 TitleLabel.Parent = Topbar
+table.insert(AllMainLabels, TitleLabel)
 
 local SubtitleLabel = Instance.new("TextLabel")
-SubtitleLabel.Size = UDim2.new(0, 200, 0, 14)
-SubtitleLabel.Position = UDim2.new(0, 34, 0, 27)
+SubtitleLabel.Size = UDim2.new(0, 220, 0, 14)
+SubtitleLabel.Position = UDim2.new(0, 36, 0, 29)
 SubtitleLabel.BackgroundTransparency = 1
 SubtitleLabel.Font = Enum.Font.Gotham
 SubtitleLabel.TextSize = 11
-SubtitleLabel.TextColor3 = TEXT_SUB
+SubtitleLabel.TextColor3 = Themes.Oscuro.TextSub
 SubtitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-SubtitleLabel.Text = "Interfaz de prueba"
+SubtitleLabel.Text = "Interfaz de prueba  •  v2.0"
 SubtitleLabel.Parent = Topbar
+table.insert(AllSubLabels, SubtitleLabel)
+
+local VersionTag = Instance.new("Frame")
+VersionTag.Size = UDim2.new(0, 44, 0, 20)
+VersionTag.Position = UDim2.new(0, 150, 0, 16)
+VersionTag.BackgroundColor3 = Settings.Accent
+VersionTag.BorderSizePixel = 0
+VersionTag.Parent = Topbar
+AddCorner(VersionTag, 10)
+AddGradient(VersionTag, Lighten(Settings.Accent, 40), Settings.Accent, 45)
+local VersionLabel = Instance.new("TextLabel")
+VersionLabel.Size = UDim2.new(1, 0, 1, 0)
+VersionLabel.BackgroundTransparency = 1
+VersionLabel.Font = Enum.Font.GothamBold
+VersionLabel.TextSize = 10
+VersionLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+VersionLabel.Text = "v2.0"
+VersionLabel.Parent = VersionTag
 
 local MinimizeButton = Instance.new("TextButton")
-MinimizeButton.Size = UDim2.new(0, 32, 0, 32)
-MinimizeButton.Position = UDim2.new(1, -76, 0, 8)
+MinimizeButton.Size = UDim2.new(0, 34, 0, 34)
+MinimizeButton.Position = UDim2.new(1, -80, 0, 9)
 MinimizeButton.BackgroundColor3 = Color3.fromRGB(32, 32, 42)
 MinimizeButton.BorderSizePixel = 0
 MinimizeButton.Font = Enum.Font.GothamBold
 MinimizeButton.TextSize = 16
-MinimizeButton.TextColor3 = TEXT_SUB
+MinimizeButton.TextColor3 = Color3.fromRGB(150, 150, 165)
 MinimizeButton.Text = "—"
 MinimizeButton.AutoButtonColor = false
 MinimizeButton.Parent = Topbar
-AddCorner(MinimizeButton, 8)
-AddStroke(MinimizeButton, STROKE_COLOR, 1, 0.6)
+AddCorner(MinimizeButton, 9)
+AddStroke(MinimizeButton, Themes.Oscuro.Stroke, 1, 0.6)
 
 local CloseButton = Instance.new("TextButton")
-CloseButton.Size = UDim2.new(0, 32, 0, 32)
-CloseButton.Position = UDim2.new(1, -40, 0, 8)
+CloseButton.Size = UDim2.new(0, 34, 0, 34)
+CloseButton.Position = UDim2.new(1, -42, 0, 9)
 CloseButton.BackgroundColor3 = Color3.fromRGB(32, 32, 42)
 CloseButton.BorderSizePixel = 0
 CloseButton.Font = Enum.Font.GothamBold
 CloseButton.TextSize = 13
-CloseButton.TextColor3 = TEXT_SUB
+CloseButton.TextColor3 = Color3.fromRGB(150, 150, 165)
 CloseButton.Text = "✕"
 CloseButton.AutoButtonColor = false
 CloseButton.Parent = Topbar
-AddCorner(CloseButton, 8)
-AddStroke(CloseButton, STROKE_COLOR, 1, 0.6)
+AddCorner(CloseButton, 9)
+AddStroke(CloseButton, Themes.Oscuro.Stroke, 1, 0.6)
 
 MinimizeButton.MouseEnter:Connect(function()
 	MinimizeButton.BackgroundColor3 = Color3.fromRGB(42, 42, 55)
@@ -229,14 +325,14 @@ CloseButton.MouseEnter:Connect(function()
 end)
 CloseButton.MouseLeave:Connect(function()
 	CloseButton.BackgroundColor3 = Color3.fromRGB(32, 32, 42)
-	CloseButton.TextColor3 = TEXT_SUB
+	CloseButton.TextColor3 = Color3.fromRGB(150, 150, 165)
 end)
 
 local Sidebar = Instance.new("Frame")
 Sidebar.Name = "Sidebar"
-Sidebar.Position = UDim2.new(0, 0, 0, 48)
-Sidebar.Size = UDim2.new(0, 150, 1, -48)
-Sidebar.BackgroundColor3 = BG_SIDEBAR
+Sidebar.Position = UDim2.new(0, 0, 0, 52)
+Sidebar.Size = UDim2.new(0, 160, 1, -52)
+Sidebar.BackgroundColor3 = Themes.Oscuro.Sidebar
 Sidebar.BorderSizePixel = 0
 Sidebar.Parent = Window
 
@@ -246,12 +342,29 @@ SidebarList.HorizontalAlignment = Enum.HorizontalAlignment.Center
 SidebarList.Padding = UDim.new(0, 8)
 SidebarList.SortOrder = Enum.SortOrder.LayoutOrder
 SidebarList.Parent = Sidebar
-AddPadding(Sidebar, 12, 14, 12, 14)
+AddPadding(Sidebar, 12, 12, 12, 12)
+
+local SearchBox = Instance.new("TextBox")
+SearchBox.Size = UDim2.new(1, -8, 0, 34)
+SearchBox.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
+SearchBox.BorderSizePixel = 0
+SearchBox.Font = Enum.Font.Gotham
+SearchBox.TextSize = 13
+SearchBox.TextColor3 = Color3.fromRGB(240, 240, 245)
+SearchBox.PlaceholderText = "Buscar..."
+SearchBox.PlaceholderColor3 = Color3.fromRGB(150, 150, 165)
+SearchBox.Text = ""
+SearchBox.ClearTextOnFocus = false
+SearchBox.TextXAlignment = Enum.TextXAlignment.Left
+SearchBox.Parent = Sidebar
+AddCorner(SearchBox, 9)
+AddStroke(SearchBox, Themes.Oscuro.Stroke, 1, 0.6)
+AddPadding(SearchBox, 10, 0, 10, 0)
 
 local Content = Instance.new("Frame")
 Content.Name = "Content"
-Content.Position = UDim2.new(0, 150, 0, 48)
-Content.Size = UDim2.new(1, -150, 1, -48)
+Content.Position = UDim2.new(0, 160, 0, 52)
+Content.Size = UDim2.new(1, -160, 1, -52)
 Content.BackgroundTransparency = 1
 Content.Parent = Window
 
@@ -259,43 +372,65 @@ local FloatingButton = Instance.new("TextButton")
 FloatingButton.Name = "FloatingButton"
 FloatingButton.AnchorPoint = Vector2.new(0.5, 0.5)
 FloatingButton.Position = UDim2.new(0.5, 0, 0.5, 0)
-FloatingButton.Size = UDim2.new(0, 56, 0, 56)
-FloatingButton.BackgroundColor3 = ACCENT
+FloatingButton.Size = UDim2.new(0, 60, 0, 60)
+FloatingButton.BackgroundColor3 = Settings.Accent
 FloatingButton.BorderSizePixel = 0
 FloatingButton.Font = Enum.Font.GothamBold
-FloatingButton.TextSize = 16
+FloatingButton.TextSize = 17
 FloatingButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 FloatingButton.Text = "VVV"
 FloatingButton.Visible = false
 FloatingButton.Parent = ScreenGui
-AddCorner(FloatingButton, 16)
+AddCorner(FloatingButton, 18)
 AddStroke(FloatingButton, Color3.fromRGB(255, 255, 255), 1, 0.7)
-AddGradient(FloatingButton, ACCENT_LIGHT, ACCENT, 45)
+AddGradient(FloatingButton, Lighten(Settings.Accent, 40), Settings.Accent, 45)
+
+local FloatingScale = Instance.new("UIScale")
+FloatingScale.Scale = 1
+FloatingScale.Parent = FloatingButton
+task.spawn(function()
+	while FloatingButton.Parent do
+		Tween(FloatingScale, { Scale = 1.06 }, 0.8):Play()
+		task.wait(0.9)
+		Tween(FloatingScale, { Scale = 1 }, 0.8):Play()
+		task.wait(0.9)
+	end
+end)
 
 local Toast = Instance.new("Frame")
 Toast.Name = "Toast"
 Toast.AnchorPoint = Vector2.new(0.5, 1)
 Toast.Position = UDim2.new(0.5, 0, 1, -20)
-Toast.Size = UDim2.new(0, 260, 0, 40)
-Toast.BackgroundColor3 = BG_CARD
+Toast.Size = UDim2.new(0, 280, 0, 44)
+Toast.BackgroundColor3 = Themes.Oscuro.Card
 Toast.BorderSizePixel = 0
 Toast.Visible = false
 Toast.Parent = ScreenGui
-AddCorner(Toast, 10)
-AddStroke(Toast, STROKE_COLOR, 1, 0.5)
+AddCorner(Toast, 12)
+AddStroke(Toast, Themes.Oscuro.Stroke, 1, 0.5)
+
+local ToastDot = Instance.new("Frame")
+ToastDot.Size = UDim2.new(0, 8, 0, 8)
+ToastDot.Position = UDim2.new(0, 14, 0, 18)
+ToastDot.BackgroundColor3 = Settings.Accent
+ToastDot.BorderSizePixel = 0
+ToastDot.Parent = Toast
+AddCorner(ToastDot, 4)
+AddGradient(ToastDot, Lighten(Settings.Accent, 40), Settings.Accent, 45)
 
 local ToastLabel = Instance.new("TextLabel")
-ToastLabel.Size = UDim2.new(1, -20, 1, 0)
-ToastLabel.Position = UDim2.new(0, 10, 0, 0)
+ToastLabel.Size = UDim2.new(1, -36, 1, 0)
+ToastLabel.Position = UDim2.new(0, 28, 0, 0)
 ToastLabel.BackgroundTransparency = 1
 ToastLabel.Font = Enum.Font.Gotham
 ToastLabel.TextSize = 13
-ToastLabel.TextColor3 = TEXT_MAIN
-ToastLabel.TextXAlignment = Enum.TextXAlignment.Center
+ToastLabel.TextColor3 = Themes.Oscuro.TextMain
+ToastLabel.TextXAlignment = Enum.TextXAlignment.Left
 ToastLabel.TextYAlignment = Enum.TextYAlignment.Center
 ToastLabel.TextWrapped = true
 ToastLabel.Text = ""
 ToastLabel.Parent = Toast
+table.insert(AllMainLabels, ToastLabel)
 
 local toastTween = nil
 local function ShowToast(text)
@@ -320,46 +455,104 @@ local function ShowToast(text)
 	end)
 end
 
-local function CreateCard(parent, height)
+local function ApplyTheme(themeName)
+	local theme = Themes[themeName]
+	if not theme then
+		return
+	end
+	Settings.Theme = themeName
+	Window.BackgroundColor3 = theme.Window
+	Topbar.BackgroundColor3 = theme.Topbar
+	Sidebar.BackgroundColor3 = theme.Sidebar
+	for _, card in ipairs(AllCards) do
+		card.BackgroundColor3 = theme.Card
+	end
+	for _, label in ipairs(AllMainLabels) do
+		label.TextColor3 = theme.TextMain
+	end
+	for _, label in ipairs(AllSubLabels) do
+		label.TextColor3 = theme.TextSub
+	end
+end
+
+local function ApplyAccent(color)
+	Settings.Accent = color
+	for _, gradient in ipairs(AccentGradients) do
+		gradient.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Lighten(color, 40)),
+			ColorSequenceKeypoint.new(1, color),
+		})
+	end
+	for _, fill in ipairs(AccentFills) do
+		fill.BackgroundColor3 = color
+	end
+	for _, button in ipairs(AccentButtons) do
+		button.BackgroundColor3 = color
+	end
+	AccentDot.BackgroundColor3 = color
+	VersionTag.BackgroundColor3 = color
+	FloatingButton.BackgroundColor3 = color
+	ToastDot.BackgroundColor3 = color
+end
+
+local function CreateCard(parent, height, searchName)
 	local card = Instance.new("Frame")
 	card.Size = UDim2.new(1, 0, 0, height)
-	card.BackgroundColor3 = BG_CARD
+	card.BackgroundColor3 = Themes[Settings.Theme].Card
 	card.BorderSizePixel = 0
 	card.Parent = parent
-	AddCorner(card, 10)
-	AddStroke(card, STROKE_COLOR, 1, 0.75)
+	AddCorner(card, 12)
+	local stroke = AddStroke(card, Themes[Settings.Theme].Stroke, 1, 0.75)
+	card:SetAttribute("SearchName", string.lower(searchName or ""))
+	table.insert(AllCards, card)
+	card.MouseEnter:Connect(function()
+		stroke.Transparency = 0.35
+	end)
+	card.MouseLeave:Connect(function()
+		stroke.Transparency = 0.75
+	end)
 	return card
 end
 
 local function CreateSection(parent, text)
 	local section = Instance.new("Frame")
-	section.Size = UDim2.new(1, 0, 0, 24)
+	section.Size = UDim2.new(1, 0, 0, 26)
 	section.BackgroundTransparency = 1
 	section.Parent = parent
 	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, 0, 1, 0)
+	label.Size = UDim2.new(1, -30, 1, 0)
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.GothamBold
 	label.TextSize = 12
-	label.TextColor3 = ACCENT_LIGHT
+	label.TextColor3 = Lighten(Settings.Accent, 40)
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.Text = string.upper(text)
 	label.Parent = section
+	table.insert(AllMainLabels, label)
+	local line = Instance.new("Frame")
+	line.Size = UDim2.new(0, 24, 0, 3)
+	line.Position = UDim2.new(1, -24, 0, 11)
+	line.BackgroundColor3 = Settings.Accent
+	line.BorderSizePixel = 0
+	line.Parent = section
+	AddCorner(line, 2)
+	AddGradient(line, Lighten(Settings.Accent, 40), Settings.Accent, 0)
 	return section
 end
 
 local function CreateParagraph(parent, text)
 	local paragraph = Instance.new("TextLabel")
-	paragraph.Size = UDim2.new(1, 0, 0, 36)
+	paragraph.Size = UDim2.new(1, 0, 0, 40)
 	paragraph.BackgroundTransparency = 1
 	paragraph.Font = Enum.Font.Gotham
 	paragraph.TextSize = 12
-	paragraph.TextColor3 = TEXT_SUB
+	paragraph.TextColor3 = Themes[Settings.Theme].TextSub
 	paragraph.TextXAlignment = Enum.TextXAlignment.Left
 	paragraph.TextYAlignment = Enum.TextYAlignment.Top
 	paragraph.TextWrapped = true
 	paragraph.Text = text
 	paragraph.Parent = parent
+	table.insert(AllSubLabels, paragraph)
 	return paragraph
 end
 
@@ -373,50 +566,53 @@ local function CreateDivider(parent)
 end
 
 local function CreateToggle(parent, name, description, defaultValue, callback)
-	local card = CreateCard(parent, 56)
+	local card = CreateCard(parent, 58, name .. " " .. description)
 	local nameLabel = Instance.new("TextLabel")
-	nameLabel.Size = UDim2.new(1, -80, 0, 20)
+	nameLabel.Size = UDim2.new(1, -84, 0, 20)
 	nameLabel.Position = UDim2.new(0, 14, 0, 10)
 	nameLabel.BackgroundTransparency = 1
 	nameLabel.Font = Enum.Font.GothamBold
 	nameLabel.TextSize = 14
-	nameLabel.TextColor3 = TEXT_MAIN
+	nameLabel.TextColor3 = Themes[Settings.Theme].TextMain
 	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
 	nameLabel.Text = name
 	nameLabel.Parent = card
+	table.insert(AllMainLabels, nameLabel)
 	local descLabel = Instance.new("TextLabel")
-	descLabel.Size = UDim2.new(1, -80, 0, 16)
-	descLabel.Position = UDim2.new(0, 14, 0, 31)
+	descLabel.Size = UDim2.new(1, -84, 0, 16)
+	descLabel.Position = UDim2.new(0, 14, 0, 32)
 	descLabel.BackgroundTransparency = 1
 	descLabel.Font = Enum.Font.Gotham
 	descLabel.TextSize = 11
-	descLabel.TextColor3 = TEXT_SUB
+	descLabel.TextColor3 = Themes[Settings.Theme].TextSub
 	descLabel.TextXAlignment = Enum.TextXAlignment.Left
 	descLabel.Text = description
 	descLabel.Parent = card
+	table.insert(AllSubLabels, descLabel)
 	local track = Instance.new("TextButton")
-	track.Size = UDim2.new(0, 46, 0, 26)
-	track.Position = UDim2.new(1, -60, 0, 15)
-	track.BackgroundColor3 = BG_TRACK
+	track.Size = UDim2.new(0, 48, 0, 27)
+	track.Position = UDim2.new(1, -62, 0, 15)
+	track.BackgroundColor3 = Themes[Settings.Theme].Track
 	track.BorderSizePixel = 0
 	track.Text = ""
 	track.AutoButtonColor = false
 	track.Parent = card
-	AddCorner(track, 13)
+	AddCorner(track, 14)
 	local knob = Instance.new("Frame")
-	knob.Size = UDim2.new(0, 20, 0, 20)
+	knob.Size = UDim2.new(0, 21, 0, 21)
 	knob.Position = UDim2.new(0, 3, 0, 3)
 	knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	knob.BorderSizePixel = 0
 	knob.Parent = track
-	AddCorner(knob, 10)
+	AddCorner(knob, 11)
+	AddStroke(knob, Color3.fromRGB(0, 0, 0), 1, 0.85)
 	local state = defaultValue
 	local function Refresh()
 		if state then
-			track.BackgroundColor3 = ACCENT
-			Tween(knob, { Position = UDim2.new(0, 23, 0, 3) }, 0.15):Play()
+			track.BackgroundColor3 = Settings.Accent
+			Tween(knob, { Position = UDim2.new(0, 24, 0, 3) }, 0.15):Play()
 		else
-			track.BackgroundColor3 = BG_TRACK
+			track.BackgroundColor3 = Themes[Settings.Theme].Track
 			Tween(knob, { Position = UDim2.new(0, 3, 0, 3) }, 0.15):Play()
 		end
 	end
@@ -440,30 +636,60 @@ local function CreateToggle(parent, name, description, defaultValue, callback)
 end
 
 local function CreateSlider(parent, name, minValue, maxValue, defaultValue, suffix, callback)
-	local card = CreateCard(parent, 72)
+	local card = CreateCard(parent, 76, name)
 	local nameLabel = Instance.new("TextLabel")
-	nameLabel.Size = UDim2.new(1, -90, 0, 20)
+	nameLabel.Size = UDim2.new(1, -100, 0, 20)
 	nameLabel.Position = UDim2.new(0, 14, 0, 10)
 	nameLabel.BackgroundTransparency = 1
 	nameLabel.Font = Enum.Font.GothamBold
 	nameLabel.TextSize = 14
-	nameLabel.TextColor3 = TEXT_MAIN
+	nameLabel.TextColor3 = Themes[Settings.Theme].TextMain
 	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
 	nameLabel.Text = name
 	nameLabel.Parent = card
+	table.insert(AllMainLabels, nameLabel)
+	local minLabel = Instance.new("TextLabel")
+	minLabel.Size = UDim2.new(0, 30, 0, 14)
+	minLabel.Position = UDim2.new(0, 14, 0, 56)
+	minLabel.BackgroundTransparency = 1
+	minLabel.Font = Enum.Font.Gotham
+	minLabel.TextSize = 10
+	minLabel.TextColor3 = Themes[Settings.Theme].TextSub
+	minLabel.TextXAlignment = Enum.TextXAlignment.Left
+	minLabel.Text = tostring(minValue)
+	minLabel.Parent = card
+	table.insert(AllSubLabels, minLabel)
+	local maxLabel = Instance.new("TextLabel")
+	maxLabel.Size = UDim2.new(0, 30, 0, 14)
+	maxLabel.Position = UDim2.new(1, -44, 0, 56)
+	maxLabel.BackgroundTransparency = 1
+	maxLabel.Font = Enum.Font.Gotham
+	maxLabel.TextSize = 10
+	maxLabel.TextColor3 = Themes[Settings.Theme].TextSub
+	maxLabel.TextXAlignment = Enum.TextXAlignment.Right
+	maxLabel.Text = tostring(maxValue)
+	maxLabel.Parent = card
+	table.insert(AllSubLabels, maxLabel)
+	local valuePill = Instance.new("Frame")
+	valuePill.Size = UDim2.new(0, 64, 0, 24)
+	valuePill.Position = UDim2.new(1, -78, 0, 8)
+	valuePill.BackgroundColor3 = Settings.Accent
+	valuePill.BorderSizePixel = 0
+	valuePill.Parent = card
+	AddCorner(valuePill, 12)
+	AddGradient(valuePill, Lighten(Settings.Accent, 40), Settings.Accent, 45)
 	local valueLabel = Instance.new("TextLabel")
-	valueLabel.Size = UDim2.new(0, 70, 0, 20)
-	valueLabel.Position = UDim2.new(1, -84, 0, 10)
+	valueLabel.Size = UDim2.new(1, 0, 1, 0)
 	valueLabel.BackgroundTransparency = 1
 	valueLabel.Font = Enum.Font.GothamBold
-	valueLabel.TextSize = 13
-	valueLabel.TextColor3 = ACCENT_LIGHT
-	valueLabel.TextXAlignment = Enum.TextXAlignment.Right
-	valueLabel.Parent = card
+	valueLabel.TextSize = 12
+	valueLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	valueLabel.TextXAlignment = Enum.TextXAlignment.Center
+	valueLabel.Parent = valuePill
 	local track = Instance.new("TextButton")
 	track.Size = UDim2.new(1, -28, 0, 8)
-	track.Position = UDim2.new(0, 14, 0, 44)
-	track.BackgroundColor3 = BG_TRACK
+	track.Position = UDim2.new(0, 14, 0, 40)
+	track.BackgroundColor3 = Themes[Settings.Theme].Track
 	track.BorderSizePixel = 0
 	track.Text = ""
 	track.AutoButtonColor = false
@@ -471,11 +697,12 @@ local function CreateSlider(parent, name, minValue, maxValue, defaultValue, suff
 	AddCorner(track, 4)
 	local fill = Instance.new("Frame")
 	fill.Size = UDim2.new(0.5, 0, 1, 0)
-	fill.BackgroundColor3 = ACCENT
+	fill.BackgroundColor3 = Settings.Accent
 	fill.BorderSizePixel = 0
 	fill.Parent = track
 	AddCorner(fill, 4)
-	AddGradient(fill, ACCENT_LIGHT, ACCENT, 0)
+	AddGradient(fill, Lighten(Settings.Accent, 40), Settings.Accent, 0)
+	table.insert(AccentFills, fill)
 	local knob = Instance.new("Frame")
 	knob.Size = UDim2.new(0, 18, 0, 18)
 	knob.Position = UDim2.new(0.5, -9, 0, -5)
@@ -483,7 +710,7 @@ local function CreateSlider(parent, name, minValue, maxValue, defaultValue, suff
 	knob.BorderSizePixel = 0
 	knob.Parent = track
 	AddCorner(knob, 9)
-	AddStroke(knob, STROKE_COLOR, 1, 0.4)
+	AddStroke(knob, Color3.fromRGB(0, 0, 0), 1, 0.85)
 	local value = defaultValue
 	local dragging = false
 	local function Refresh()
@@ -537,7 +764,7 @@ end
 local function CreateButton(parent, text, callback)
 	local button = Instance.new("TextButton")
 	button.Size = UDim2.new(1, 0, 0, 44)
-	button.BackgroundColor3 = ACCENT
+	button.BackgroundColor3 = Settings.Accent
 	button.BorderSizePixel = 0
 	button.Font = Enum.Font.GothamBold
 	button.TextSize = 14
@@ -545,13 +772,23 @@ local function CreateButton(parent, text, callback)
 	button.Text = text
 	button.AutoButtonColor = false
 	button.Parent = parent
-	AddCorner(button, 10)
-	AddGradient(button, ACCENT_LIGHT, ACCENT, 45)
+	AddCorner(button, 11)
+	AddGradient(button, Lighten(Settings.Accent, 40), Settings.Accent, 45)
+	table.insert(AccentButtons, button)
+	local buttonScale = Instance.new("UIScale")
+	buttonScale.Scale = 1
+	buttonScale.Parent = button
 	button.MouseEnter:Connect(function()
-		Tween(button, { BackgroundColor3 = ACCENT_LIGHT }, 0.12):Play()
+		Tween(button, { BackgroundColor3 = Lighten(Settings.Accent, 20) }, 0.12):Play()
 	end)
 	button.MouseLeave:Connect(function()
-		Tween(button, { BackgroundColor3 = ACCENT }, 0.12):Play()
+		Tween(button, { BackgroundColor3 = Settings.Accent }, 0.12):Play()
+	end)
+	button.MouseButton1Down:Connect(function()
+		Tween(buttonScale, { Scale = 0.97 }, 0.08):Play()
+	end)
+	button.MouseButton1Up:Connect(function()
+		Tween(buttonScale, { Scale = 1 }, 0.12):Play()
 	end)
 	button.MouseButton1Click:Connect(function()
 		if callback then
@@ -562,31 +799,43 @@ local function CreateButton(parent, text, callback)
 end
 
 local function CreateDropdown(parent, name, options, defaultIndex, callback)
-	local card = CreateCard(parent, 56)
+	local card = CreateCard(parent, 58, name)
 	local nameLabel = Instance.new("TextLabel")
-	nameLabel.Size = UDim2.new(1, -80, 0, 20)
+	nameLabel.Size = UDim2.new(1, -84, 0, 20)
 	nameLabel.Position = UDim2.new(0, 14, 0, 10)
 	nameLabel.BackgroundTransparency = 1
 	nameLabel.Font = Enum.Font.GothamBold
 	nameLabel.TextSize = 14
-	nameLabel.TextColor3 = TEXT_MAIN
+	nameLabel.TextColor3 = Themes[Settings.Theme].TextMain
 	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
 	nameLabel.Text = name
 	nameLabel.Parent = card
+	table.insert(AllMainLabels, nameLabel)
+	local descLabel = Instance.new("TextLabel")
+	descLabel.Size = UDim2.new(1, -84, 0, 16)
+	descLabel.Position = UDim2.new(0, 14, 0, 32)
+	descLabel.BackgroundTransparency = 1
+	descLabel.Font = Enum.Font.Gotham
+	descLabel.TextSize = 11
+	descLabel.TextColor3 = Themes[Settings.Theme].TextSub
+	descLabel.TextXAlignment = Enum.TextXAlignment.Left
+	descLabel.Text = "Elige una opcion"
+	descLabel.Parent = card
+	table.insert(AllSubLabels, descLabel)
 	local selected = options[defaultIndex] or options[1]
 	local header = Instance.new("TextButton")
-	header.Size = UDim2.new(0, 140, 0, 30)
-	header.Position = UDim2.new(1, -154, 0, 13)
+	header.Size = UDim2.new(0, 144, 0, 32)
+	header.Position = UDim2.new(1, -158, 0, 13)
 	header.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
 	header.BorderSizePixel = 0
-	header.Font = Enum.Font.Gotham
+	header.Font = Enum.Font.GothamBold
 	header.TextSize = 13
-	header.TextColor3 = TEXT_MAIN
+	header.TextColor3 = Themes[Settings.Theme].TextMain
 	header.Text = selected .. "  ▾"
 	header.AutoButtonColor = false
 	header.Parent = card
-	AddCorner(header, 8)
-	AddStroke(header, STROKE_COLOR, 1, 0.6)
+	AddCorner(header, 9)
+	AddStroke(header, Themes[Settings.Theme].Stroke, 1, 0.6)
 	local optionsFrame = Instance.new("Frame")
 	optionsFrame.Size = UDim2.new(1, 0, 0, 0)
 	optionsFrame.BackgroundTransparency = 1
@@ -601,11 +850,11 @@ local function CreateDropdown(parent, name, options, defaultIndex, callback)
 		expanded = not expanded
 		optionsFrame.Visible = expanded
 		if expanded then
-			card.Size = UDim2.new(1, 0, 0, 56 + #options * 34 + 8)
-			optionsFrame.Position = UDim2.new(0, 14, 0, 52)
+			card.Size = UDim2.new(1, 0, 0, 58 + #options * 34 + 8)
+			optionsFrame.Position = UDim2.new(0, 14, 0, 54)
 			optionsFrame.Size = UDim2.new(1, -28, 0, #options * 34)
 		else
-			card.Size = UDim2.new(1, 0, 0, 56)
+			card.Size = UDim2.new(1, 0, 0, 58)
 		end
 	end)
 	for _, option in ipairs(options) do
@@ -615,17 +864,23 @@ local function CreateDropdown(parent, name, options, defaultIndex, callback)
 		optionButton.BorderSizePixel = 0
 		optionButton.Font = Enum.Font.Gotham
 		optionButton.TextSize = 13
-		optionButton.TextColor3 = TEXT_SUB
+		optionButton.TextColor3 = Themes[Settings.Theme].TextSub
 		optionButton.Text = option
 		optionButton.AutoButtonColor = false
 		optionButton.Parent = optionsFrame
 		AddCorner(optionButton, 8)
+		optionButton.MouseEnter:Connect(function()
+			optionButton.TextColor3 = Themes[Settings.Theme].TextMain
+		end)
+		optionButton.MouseLeave:Connect(function()
+			optionButton.TextColor3 = Themes[Settings.Theme].TextSub
+		end)
 		optionButton.MouseButton1Click:Connect(function()
 			selected = option
 			header.Text = option .. "  ▾"
 			expanded = false
 			optionsFrame.Visible = false
-			card.Size = UDim2.new(1, 0, 0, 56)
+			card.Size = UDim2.new(1, 0, 0, 58)
 			if callback then
 				callback(option)
 			end
@@ -639,17 +894,18 @@ local function CreateDropdown(parent, name, options, defaultIndex, callback)
 end
 
 local function CreateInput(parent, name, placeholder, callback)
-	local card = CreateCard(parent, 56)
+	local card = CreateCard(parent, 58, name)
 	local nameLabel = Instance.new("TextLabel")
 	nameLabel.Size = UDim2.new(1, -28, 0, 20)
 	nameLabel.Position = UDim2.new(0, 14, 0, 10)
 	nameLabel.BackgroundTransparency = 1
 	nameLabel.Font = Enum.Font.GothamBold
 	nameLabel.TextSize = 14
-	nameLabel.TextColor3 = TEXT_MAIN
+	nameLabel.TextColor3 = Themes[Settings.Theme].TextMain
 	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
 	nameLabel.Text = name
 	nameLabel.Parent = card
+	table.insert(AllMainLabels, nameLabel)
 	local box = Instance.new("TextBox")
 	box.Size = UDim2.new(1, -28, 0, 26)
 	box.Position = UDim2.new(0, 14, 0, 28)
@@ -657,15 +913,15 @@ local function CreateInput(parent, name, placeholder, callback)
 	box.BorderSizePixel = 0
 	box.Font = Enum.Font.Gotham
 	box.TextSize = 13
-	box.TextColor3 = TEXT_MAIN
+	box.TextColor3 = Themes[Settings.Theme].TextMain
 	box.PlaceholderText = placeholder
-	box.PlaceholderColor3 = TEXT_SUB
+	box.PlaceholderColor3 = Themes[Settings.Theme].TextSub
 	box.Text = ""
 	box.ClearTextOnFocus = false
 	box.TextXAlignment = Enum.TextXAlignment.Left
 	box.Parent = card
 	AddCorner(box, 8)
-	AddStroke(box, STROKE_COLOR, 1, 0.6)
+	AddStroke(box, Themes[Settings.Theme].Stroke, 1, 0.6)
 	AddPadding(box, 10, 0, 10, 0)
 	box.FocusLost:Connect(function(enterPressed)
 		if enterPressed and callback then
@@ -676,37 +932,30 @@ local function CreateInput(parent, name, placeholder, callback)
 end
 
 local function CreateColorPicker(parent, name, defaultColor, callback)
-	local card = CreateCard(parent, 64)
+	local card = CreateCard(parent, 68, name)
 	local nameLabel = Instance.new("TextLabel")
 	nameLabel.Size = UDim2.new(1, -28, 0, 20)
 	nameLabel.Position = UDim2.new(0, 14, 0, 8)
 	nameLabel.BackgroundTransparency = 1
 	nameLabel.Font = Enum.Font.GothamBold
 	nameLabel.TextSize = 14
-	nameLabel.TextColor3 = TEXT_MAIN
+	nameLabel.TextColor3 = Themes[Settings.Theme].TextMain
 	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
 	nameLabel.Text = name
 	nameLabel.Parent = card
-	local palette = {
-		Color3.fromRGB(124, 58, 237),
-		Color3.fromRGB(59, 130, 246),
-		Color3.fromRGB(16, 185, 129),
-		Color3.fromRGB(245, 158, 11),
-		Color3.fromRGB(239, 68, 68),
-		Color3.fromRGB(236, 72, 153),
-	}
+	table.insert(AllMainLabels, nameLabel)
 	local selectedColor = defaultColor
 	local swatches = {}
-	for index, color in ipairs(palette) do
+	for index, color in ipairs(AccentPalette) do
 		local swatch = Instance.new("TextButton")
 		swatch.Size = UDim2.new(0, 30, 0, 30)
-		swatch.Position = UDim2.new(0, 14 + (index - 1) * 38, 0, 28)
+		swatch.Position = UDim2.new(0, 14 + (index - 1) * 38, 0, 30)
 		swatch.BackgroundColor3 = color
 		swatch.BorderSizePixel = 0
 		swatch.Text = ""
 		swatch.AutoButtonColor = false
 		swatch.Parent = card
-		AddCorner(swatch, 8)
+		AddCorner(swatch, 9)
 		swatches[index] = swatch
 		swatch.MouseButton1Click:Connect(function()
 			selectedColor = color
@@ -730,6 +979,172 @@ local function CreateColorPicker(parent, name, defaultColor, callback)
 	}
 end
 
+local function CreateKeybind(parent, name, defaultKey, callback)
+	local card = CreateCard(parent, 58, name)
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Size = UDim2.new(1, -100, 0, 20)
+	nameLabel.Position = UDim2.new(0, 14, 0, 10)
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Font = Enum.Font.GothamBold
+	nameLabel.TextSize = 14
+	nameLabel.TextColor3 = Themes[Settings.Theme].TextMain
+	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+	nameLabel.Text = name
+	nameLabel.Parent = card
+	table.insert(AllMainLabels, nameLabel)
+	local descLabel = Instance.new("TextLabel")
+	descLabel.Size = UDim2.new(1, -100, 0, 16)
+	descLabel.Position = UDim2.new(0, 14, 0, 32)
+	descLabel.BackgroundTransparency = 1
+	descLabel.Font = Enum.Font.Gotham
+	descLabel.TextSize = 11
+	descLabel.TextColor3 = Themes[Settings.Theme].TextSub
+	descLabel.TextXAlignment = Enum.TextXAlignment.Left
+	descLabel.Text = "Pulsa para cambiar la tecla"
+	descLabel.Parent = card
+	table.insert(AllSubLabels, descLabel)
+	local keyButton = Instance.new("TextButton")
+	keyButton.Size = UDim2.new(0, 72, 0, 32)
+	keyButton.Position = UDim2.new(1, -86, 0, 13)
+	keyButton.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
+	keyButton.BorderSizePixel = 0
+	keyButton.Font = Enum.Font.GothamBold
+	keyButton.TextSize = 13
+	keyButton.TextColor3 = Themes[Settings.Theme].TextMain
+	keyButton.Text = defaultKey.Name
+	keyButton.AutoButtonColor = false
+	keyButton.Parent = card
+	AddCorner(keyButton, 9)
+	AddStroke(keyButton, Themes[Settings.Theme].Stroke, 1, 0.6)
+	local currentKey = defaultKey
+	local listening = false
+	keyButton.MouseButton1Click:Connect(function()
+		listening = true
+		keyButton.Text = "..."
+	end)
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if gameProcessed then
+			return
+		end
+		if listening then
+			if input.KeyCode ~= Enum.KeyCode.Unknown then
+				currentKey = input.KeyCode
+				keyButton.Text = currentKey.Name
+				listening = false
+				ShowToast(name .. ": " .. currentKey.Name)
+			end
+			return
+		end
+		if input.KeyCode == currentKey and callback then
+			callback(currentKey)
+		end
+	end)
+	return {
+		Get = function()
+			return currentKey
+		end,
+	}
+end
+
+local function CreateProgress(parent, name)
+	local card = CreateCard(parent, 68, name)
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Size = UDim2.new(1, -100, 0, 20)
+	nameLabel.Position = UDim2.new(0, 14, 0, 10)
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Font = Enum.Font.GothamBold
+	nameLabel.TextSize = 14
+	nameLabel.TextColor3 = Themes[Settings.Theme].TextMain
+	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+	nameLabel.Text = name
+	nameLabel.Parent = card
+	table.insert(AllMainLabels, nameLabel)
+	local percentLabel = Instance.new("TextLabel")
+	percentLabel.Size = UDim2.new(0, 60, 0, 20)
+	percentLabel.Position = UDim2.new(1, -74, 0, 10)
+	percentLabel.BackgroundTransparency = 1
+	percentLabel.Font = Enum.Font.GothamBold
+	percentLabel.TextSize = 13
+	percentLabel.TextColor3 = Lighten(Settings.Accent, 40)
+	percentLabel.TextXAlignment = Enum.TextXAlignment.Right
+	percentLabel.Text = "0%"
+	percentLabel.Parent = card
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(1, -28, 0, 10)
+	track.Position = UDim2.new(0, 14, 0, 38)
+	track.BackgroundColor3 = Themes[Settings.Theme].Track
+	track.BorderSizePixel = 0
+	track.Parent = card
+	AddCorner(track, 5)
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.new(0, 0, 1, 0)
+	fill.BackgroundColor3 = Settings.Accent
+	fill.BorderSizePixel = 0
+	fill.Parent = track
+	AddCorner(fill, 5)
+	AddGradient(fill, Lighten(Settings.Accent, 40), Settings.Accent, 0)
+	table.insert(AccentFills, fill)
+	local progress = 0
+	return {
+		Set = function(value)
+			progress = math.clamp(value, 0, 100)
+			Tween(fill, { Size = UDim2.new(progress / 100, 0, 1, 0) }, 0.2):Play()
+			percentLabel.Text = tostring(progress) .. "%"
+		end,
+		Get = function()
+			return progress
+		end,
+	}
+end
+
+local function CreateStat(parent, name, initialValue, suffix)
+	local card = CreateCard(parent, 58, name)
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Size = UDim2.new(1, -100, 0, 20)
+	nameLabel.Position = UDim2.new(0, 14, 0, 10)
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Font = Enum.Font.GothamBold
+	nameLabel.TextSize = 14
+	nameLabel.TextColor3 = Themes[Settings.Theme].TextMain
+	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+	nameLabel.Text = name
+	nameLabel.Parent = card
+	table.insert(AllMainLabels, nameLabel)
+	local descLabel = Instance.new("TextLabel")
+	descLabel.Size = UDim2.new(1, -100, 0, 16)
+	descLabel.Position = UDim2.new(0, 14, 0, 32)
+	descLabel.BackgroundTransparency = 1
+	descLabel.Font = Enum.Font.Gotham
+	descLabel.TextSize = 11
+	descLabel.TextColor3 = Themes[Settings.Theme].TextSub
+	descLabel.TextXAlignment = Enum.TextXAlignment.Left
+	descLabel.Text = "Valor en vivo"
+	descLabel.Parent = card
+	table.insert(AllSubLabels, descLabel)
+	local valuePill = Instance.new("Frame")
+	valuePill.Size = UDim2.new(0, 72, 0, 30)
+	valuePill.Position = UDim2.new(1, -86, 0, 14)
+	valuePill.BackgroundColor3 = Settings.Accent
+	valuePill.BorderSizePixel = 0
+	valuePill.Parent = card
+	AddCorner(valuePill, 15)
+	AddGradient(valuePill, Lighten(Settings.Accent, 40), Settings.Accent, 45)
+	local valueLabel = Instance.new("TextLabel")
+	valueLabel.Size = UDim2.new(1, 0, 1, 0)
+	valueLabel.BackgroundTransparency = 1
+	valueLabel.Font = Enum.Font.GothamBold
+	valueLabel.TextSize = 14
+	valueLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+	valueLabel.TextXAlignment = Enum.TextXAlignment.Center
+	valueLabel.Text = tostring(initialValue) .. (suffix or "")
+	valueLabel.Parent = valuePill
+	return {
+		Set = function(value)
+			valueLabel.Text = tostring(value) .. (suffix or "")
+		end,
+	}
+end
+
 local tabs = {}
 local tabButtons = {}
 local activeTab = nil
@@ -740,7 +1155,7 @@ local function CreateTab(name)
 	scroll.BackgroundTransparency = 1
 	scroll.BorderSizePixel = 0
 	scroll.ScrollBarThickness = 3
-	scroll.ScrollBarImageColor3 = ACCENT
+	scroll.ScrollBarImageColor3 = Settings.Accent
 	scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	scroll.Visible = false
@@ -752,28 +1167,43 @@ local function CreateTab(name)
 	list.Parent = scroll
 	AddPadding(scroll, 16, 16, 16, 16)
 	local button = Instance.new("TextButton")
-	button.Size = UDim2.new(1, -16, 0, 38)
+	button.Size = UDim2.new(1, -8, 0, 40)
 	button.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
 	button.BorderSizePixel = 0
 	button.Font = Enum.Font.GothamBold
 	button.TextSize = 14
-	button.TextColor3 = TEXT_SUB
+	button.TextColor3 = Color3.fromRGB(150, 150, 165)
 	button.Text = "  " .. name
 	button.TextXAlignment = Enum.TextXAlignment.Left
 	button.AutoButtonColor = false
 	button.Parent = Sidebar
-	AddCorner(button, 10)
+	AddCorner(button, 11)
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.new(0, 3, 0, 20)
+	bar.Position = UDim2.new(0, 8, 0, 10)
+	bar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	bar.BorderSizePixel = 0
+	bar.Visible = false
+	bar.Parent = button
+	AddCorner(bar, 2)
 	button.MouseButton1Click:Connect(function()
 		for tabName, tabScroll in pairs(tabs) do
 			tabScroll.Visible = (tabName == name)
 		end
 		for tabName, tabButton in pairs(tabButtons) do
+			local tabBar = tabButton:FindFirstChildOfClass("Frame")
 			if tabName == name then
-				tabButton.BackgroundColor3 = ACCENT
+				tabButton.BackgroundColor3 = Settings.Accent
 				tabButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+				if tabBar then
+					tabBar.Visible = true
+				end
 			else
 				tabButton.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
-				tabButton.TextColor3 = TEXT_SUB
+				tabButton.TextColor3 = Color3.fromRGB(150, 150, 165)
+				if tabBar then
+					tabBar.Visible = false
+				end
 			end
 		end
 		activeTab = name
@@ -785,15 +1215,28 @@ end
 
 local GeneralTab = CreateTab("General")
 local ControlsTab = CreateTab("Controles")
+local VisualTab = CreateTab("Visuales")
 local SettingsTab = CreateTab("Ajustes")
 
 CreateSection(GeneralTab, "Bienvenida")
-CreateParagraph(GeneralTab, "Esta es tu GUI propia, sin Rayfield y sin funciones. Solo la interfaz para probar en Delta y en cualquier executor.")
+CreateParagraph(GeneralTab, "Esta es tu GUI propia v2, sin Rayfield y sin funciones. Solo la interfaz para probar en Delta y en cualquier executor.")
 CreateDivider(GeneralTab)
 CreateSection(GeneralTab, "Acciones")
 CreateButton(GeneralTab, "Probar notificacion", function()
 	ShowToast("La GUI funciona correctamente")
 end)
+local demoProgress = CreateProgress(GeneralTab, "Progreso de prueba")
+CreateButton(GeneralTab, "Animar progreso", function()
+	task.spawn(function()
+		for i = 0, 100, 5 do
+			demoProgress:Set(i)
+			task.wait(0.05)
+		end
+	end)
+end)
+CreateSection(GeneralTab, "Estado")
+local fpsStat = CreateStat(GeneralTab, "FPS", 0, "")
+local pingStat = CreateStat(GeneralTab, "Ping", 0, " ms")
 CreateButton(GeneralTab, "Minimizar", function()
 	Window.Visible = false
 	FloatingButton.Visible = true
@@ -820,15 +1263,40 @@ end)
 CreateInput(ControlsTab, "Nombre", "Escribe aqui y pulsa Enter", function(text)
 	ShowToast("Texto: " .. text)
 end)
-CreateColorPicker(ControlsTab, "Color de acento", ACCENT, function(color)
-	ShowToast("Color elegido")
+CreateKeybind(ControlsTab, "Tecla de accion", Enum.KeyCode.E, function(key)
+	ShowToast("Tecla pulsada: " .. key.Name)
+end)
+
+CreateSection(VisualTab, "Apariencia")
+CreateParagraph(VisualTab, "Cambia el tema y el color de acento. Todo se actualiza al instante.")
+CreateDropdown(VisualTab, "Tema", { "Oscuro", "Claro", "Violeta", "Azul", "Rosa" }, 1, function(option)
+	ApplyTheme(option)
+	ShowToast("Tema: " .. option)
+end)
+CreateColorPicker(VisualTab, "Color de acento", Settings.Accent, function(color)
+	ApplyAccent(color)
+	ShowToast("Color de acento actualizado")
+end)
+CreateToggle(VisualTab, "Animaciones", "Activa las animaciones suaves", true, function(value)
+	Settings.Animations = value
+	ShowToast("Animaciones: " .. tostring(value))
+end)
+CreateSlider(VisualTab, "Opacidad", 50, 100, 100, "%", function(value)
+	Settings.Opacity = value
+	Window.BackgroundTransparency = (100 - value) / 200
+	ShowToast("Opacidad: " .. tostring(value) .. "%")
 end)
 
 CreateSection(SettingsTab, "Ajustes")
-CreateParagraph(SettingsTab, "Arrastra la ventana desde la barra superior. En movil usa el boton VVV flotante para volver a abrirla.")
+CreateParagraph(SettingsTab, "Arrastra la ventana desde la barra superior. En movil usa el boton VVV flotante para volver a abrirla. La tecla K tambien la oculta y la muestra.")
 CreateDivider(SettingsTab)
-CreateToggle(SettingsTab, "Animaciones", "Activa las animaciones suaves", true, function(value)
-	ShowToast("Animaciones: " .. tostring(value))
+CreateButton(SettingsTab, "Guardar ajustes", function()
+	ShowToast("Ajustes guardados (demo)")
+end)
+CreateButton(SettingsTab, "Restablecer", function()
+	ApplyTheme("Oscuro")
+	ApplyAccent(AccentPalette[1])
+	ShowToast("Ajustes restablecidos")
 end)
 CreateButton(SettingsTab, "Cerrar GUI", function()
 	getgenv().VVV_GUI_LOADED = nil
@@ -837,10 +1305,28 @@ CreateButton(SettingsTab, "Cerrar GUI", function()
 	ScreenGui:Destroy()
 end)
 
-tabButtons["General"].BackgroundColor3 = ACCENT
+tabButtons["General"].BackgroundColor3 = Settings.Accent
 tabButtons["General"].TextColor3 = Color3.fromRGB(255, 255, 255)
+tabButtons["General"]:FindFirstChildOfClass("Frame").Visible = true
 tabs["General"].Visible = true
 activeTab = "General"
+
+SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
+	local query = string.lower(SearchBox.Text)
+	if not activeTab or not tabs[activeTab] then
+		return
+	end
+	for _, child in ipairs(tabs[activeTab]:GetChildren()) do
+		if child:IsA("Frame") and child:GetAttribute("SearchName") then
+			local searchName = child:GetAttribute("SearchName")
+			if query == "" or string.find(searchName, query, 1, true) then
+				child.Visible = true
+			else
+				child.Visible = false
+			end
+		end
+	end
+end)
 
 MakeDraggable(Topbar, Window)
 MakeDraggable(FloatingButton, FloatingButton)
@@ -864,4 +1350,36 @@ CloseButton.MouseButton1Click:Connect(function()
 	ScreenGui:Destroy()
 end)
 
-ShowToast("VVV GUI cargada")
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then
+		return
+	end
+	if input.KeyCode == Settings.ToggleKey then
+		Window.Visible = not Window.Visible
+		FloatingButton.Visible = not Window.Visible
+		if Window.Visible then
+			WindowScale.Scale = 0.95
+			Tween(WindowScale, { Scale = 1 }, 0.2):Play()
+		end
+	end
+end)
+
+local frameCount = 0
+local lastFpsTime = os.clock()
+RunService.RenderStepped:Connect(function()
+	frameCount = frameCount + 1
+	local now = os.clock()
+	if now - lastFpsTime >= 0.5 then
+		local fps = math.floor(frameCount / (now - lastFpsTime) + 0.5)
+		fpsStat:Set(fps)
+		frameCount = 0
+		lastFpsTime = now
+		pcall(function()
+			local stats = game:GetService("Stats")
+			local ping = stats.Network.ServerStatsItem["Data Ping"]:GetValue()
+			pingStat:Set(math.floor(ping + 0.5))
+		end)
+	end
+end)
+
+ShowToast("VVV GUI v2 cargada")
