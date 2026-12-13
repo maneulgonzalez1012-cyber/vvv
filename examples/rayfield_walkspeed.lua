@@ -11,8 +11,10 @@
 -- Highlight, BillboardGui). Sin datos de juegos concretos.
 -- Walk/jump se re-aplican en RenderStepped + Stepped + Heartbeat para ganarle
 -- a juegos que reescriben esas propiedades en cualquier evento del frame.
--- El hitbox redimensiona el HumanoidRootPart de otros jugadores: detección
--- solo cliente (raycasts/Touched locales); un hitreg del servidor no se afecta.
+-- Hitbox: redimensiona todas las partes del cuerpo de otros jugadores (R6/R15)
+-- con captura/restore por parte, Massless/CanCollide controlados y hook de
+-- __newindex para Size si el executor lo permite. Detección solo cliente:
+-- un hitreg del servidor no se afecta.
 
 -- Si el loadstring falla (bloqueo de red, executor sin HttpGet), que el fallo
 -- sea visible en consola en vez de morir en silencio.
@@ -222,57 +224,113 @@ local function ClearESP()
 	end
 end
 
--- ── Hitbox: redimensiona el HumanoidRootPart de otros jugadores ──
--- Cubre raycasts, Touched y juegos que chequean el nombre de la parte; una
--- parte weldada extra no disparaba Touched ni pasaba chequeos de nombre.
-local function EnsureHitbox(character)
-	local root = character:FindFirstChild("HumanoidRootPart")
-	if not root or not root:IsA("BasePart") then
-		return
-	end
+-- ── Hitbox universal: todas las partes del cuerpo de otros jugadores ──
+-- Cubre R6 y R15 sin listas de nombres: todas las BasePart del modelo salvo
+-- las que cuelgan de Accessory/Tool (sombreros, armas). Captura por parte:
+-- Size, Transparency, Color, Massless, CanCollide + transparencia del decal.
+-- Cubre raycasts (CanQuery), Touched (CanTouch sigue true) y chequeos de
+-- nombre (Head/HRP/torso se agrandan de verdad).
 
-	local original = HitboxOriginals[root]
+local EXPAND_TRANSPARENCY = 0.7 -- look fantasma por defecto
+local HITBOX_SHOW_COLOR = Color3.fromRGB(255, 64, 64)
+
+local function IsBodyPart(part, character)
+	local node = part
+	while node and node ~= character do
+		if node:IsA("Accessory") or node:IsA("Tool") then
+			return false
+		end
+		node = node.Parent
+	end
+	return node == character
+end
+
+local function CaptureHitboxPart(part)
+	local original = HitboxOriginals[part]
+	local decal = part:FindFirstChildWhichIsA("Decal")
 	if not original then
-		-- capturar ANTES de la primera modificación de esta sesión
 		original = {
-			size = root.Size,
-			transparency = root.Transparency,
-			color = root.Color,
+			size = part.Size,
+			transparency = part.Transparency,
+			color = part.Color,
+			massless = part.Massless,
+			canCollide = part.CanCollide,
+			decalTransparency = decal and decal.Transparency,
 		}
-		HitboxOriginals[root] = original
+		HitboxOriginals[part] = original
+	elseif original.decalTransparency == nil and decal then
+		-- el decal apareció después de la captura: guardar su valor real
+		original.decalTransparency = decal.Transparency
 	end
+	return original
+end
 
+local function RestoreHitboxPart(part, original)
+	if part.Size ~= original.size then
+		part.Size = original.size
+	end
+	if part.Transparency ~= original.transparency then
+		part.Transparency = original.transparency
+	end
+	if part.Color ~= original.color then
+		part.Color = original.color
+	end
+	if part.Massless ~= original.massless then
+		part.Massless = original.massless
+	end
+	if part.CanCollide ~= original.canCollide then
+		part.CanCollide = original.canCollide
+	end
+	local decal = part:FindFirstChildWhichIsA("Decal")
+	if decal and original.decalTransparency and decal.Transparency ~= original.decalTransparency then
+		decal.Transparency = original.decalTransparency
+	end
+end
+
+local function EnsureHitbox(character)
 	local size = CurrentHitboxSize
-	if size <= 0 then
-		if root.Size ~= original.size then
-			root.Size = original.size
-		end
-		if ShowHitbox then
-			if root.Transparency ~= 0.5 then
-				root.Transparency = 0.5
+
+	for _, part in ipairs(character:GetDescendants()) do
+		if part:IsA("BasePart") and IsBodyPart(part, character) then
+			if size <= 0 then
+				local original = HitboxOriginals[part]
+				if original then
+					RestoreHitboxPart(part, original)
+					HitboxOriginals[part] = nil
+				end
+			else
+				local original = CaptureHitboxPart(part)
+
+				local wanted = Vector3.new(size, size, size)
+				if part.Size ~= wanted then
+					part.Size = wanted
+				end
+				-- volumen grande no debe cambiar la masa salvo en el HRP
+				if part.Name ~= "HumanoidRootPart" and not part.Massless then
+					part.Massless = true
+				end
+				if part.CanCollide then
+					part.CanCollide = false
+				end
+
+				local transparency = ShowHitbox and 0.5 or math.max(original.transparency, EXPAND_TRANSPARENCY)
+				if part.Transparency ~= transparency then
+					part.Transparency = transparency
+				end
+
+				local color = ShowHitbox and HITBOX_SHOW_COLOR or original.color
+				if part.Color ~= color then
+					part.Color = color
+				end
+
+				local decal = part:FindFirstChildWhichIsA("Decal")
+				if decal and original.decalTransparency then
+					-- el decal escala con la cara agrandada; igualar transparencia
+					if decal.Transparency ~= transparency then
+						decal.Transparency = transparency
+					end
+				end
 			end
-		elseif root.Transparency ~= original.transparency then
-			root.Transparency = original.transparency
-		end
-		return
-	end
-
-	local wanted = Vector3.new(size, size, size)
-	if root.Size ~= wanted then
-		root.Size = wanted
-	end
-
-	if ShowHitbox then
-		if root.Transparency ~= 0.5 then
-			root.Transparency = 0.5
-		end
-		if root.Color ~= Color3.fromRGB(255, 64, 64) then
-			root.Color = Color3.fromRGB(255, 64, 64)
-		end
-	elseif root.Transparency ~= original.transparency then
-		root.Transparency = original.transparency
-		if root.Color ~= original.color then
-			root.Color = original.color
 		end
 	end
 end
@@ -280,23 +338,39 @@ end
 local function ClearHitboxes()
 	for _, player in ipairs(Players:GetPlayers()) do
 		local character = player.Character
-		local root = character and character:FindFirstChild("HumanoidRootPart")
-		if root and root:IsA("BasePart") then
-			local original = HitboxOriginals[root]
-			if original then
-				if root.Size ~= original.size then
-					root.Size = original.size
+		if character then
+			for _, part in ipairs(character:GetDescendants()) do
+				if part:IsA("BasePart") then
+					local original = HitboxOriginals[part]
+					if original then
+						RestoreHitboxPart(part, original)
+						HitboxOriginals[part] = nil
+					end
 				end
-				if root.Transparency ~= original.transparency then
-					root.Transparency = original.transparency
-				end
-				if root.Color ~= original.color then
-					root.Color = original.color
-				end
-				HitboxOriginals[root] = nil
 			end
 		end
 	end
+end
+
+-- Intercepta escrituras de Size hechas por scripts del juego mientras el
+-- expander está activo (checkcaller false = hilo del juego). Sin esta API el
+-- pcall falla en silencio y el bucle por frame sigue cubriendo el caso.
+local hookOk = pcall(function()
+	if not (hookmetamethod and checkcaller) then
+		error("sin hookmetamethod/checkcaller")
+	end
+	local old
+	old = hookmetamethod(game, "__newindex", function(self, key, value)
+		if key == "Size" and HitboxEnabled and CurrentHitboxSize > 0
+			and HitboxOriginals[self] and not checkcaller() then
+			return -- tragamos la escritura: el tamaño expandido se mantiene
+		end
+		return old(self, key, value)
+	end)
+	assert(old, "hookmetamethod sin original")
+end)
+if not hookOk then
+	print("Vanta: hook de Size no disponible; hitbox solo por bucle de frame")
 end
 
 -- ── Bucle de render (auto-healing: cubre joins, respawns y rigs) ──
@@ -425,7 +499,7 @@ hitboxTab:CreateSection({ name = "Hitbox" })
 
 hitboxTab:CreateToggle({
 	name = "Hitbox Expander",
-	description = "Redimensiona el HumanoidRootPart de otros jugadores. Solo cliente.",
+	description = "Agranda todas las partes del cuerpo de otros jugadores (R6/R15). Solo cliente.",
 	flag = "Hitbox",
 	callback = function(Enabled)
 		HitboxEnabled = Enabled
@@ -438,22 +512,11 @@ hitboxTab:CreateToggle({
 
 hitboxTab:CreateToggle({
 	name = "Show Hitbox",
-	description = "Pinta de rojo el HRP expandido (transparencia 0.5) para ver que aplica.",
+	description = "Pinta las partes expandidas de rojo (0.5). Necesita Hitbox Expander activo.",
 	flag = "ShowHitbox",
 	callback = function(Enabled)
 		ShowHitbox = Enabled
-		if not Enabled then
-			-- restaurar look original de las partes ya tocadas
-			for _, player in ipairs(Players:GetPlayers()) do
-				local character = player.Character
-				local root = character and character:FindFirstChild("HumanoidRootPart")
-				local original = root and HitboxOriginals[root]
-				if original then
-					root.Transparency = original.transparency
-					root.Color = original.color
-				end
-			end
-		end
+		-- el bucle de frame reaplica el look en el siguiente frame
 		SyncRenderConn()
 	end,
 })
