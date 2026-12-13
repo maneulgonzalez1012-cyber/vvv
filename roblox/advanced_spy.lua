@@ -247,14 +247,82 @@ local function ValorLua(v, prof)
 	return "--[=[" .. t .. "]=]"
 end
 
--- Carga Rayfield Gen2 (unica dependencia). Si falla, aborta limpio.
+-- URL cruda de ESTE archivo (para el boton Reintentar).
+local URL_CRUDA = "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/13c29f42-vvv/roblox/advanced_spy.lua"
+
+-- Ventana de error VISIBLE (nunca consola F9): aparece si algo impide iniciar.
+local function MostrarErrorCarga(msg)
+	pcall(function()
+		local sg = Instance.new("ScreenGui")
+		sg.Name = "AdvancedSpyError"
+		sg.ResetOnSpawn = false
+		sg.DisplayOrder = 999999
+		sg.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+		local marco = Instance.new("Frame")
+		marco.Size = UDim2.fromOffset(460, 160)
+		marco.Position = UDim2.new(0.5, -230, 0.12, 0)
+		marco.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+		marco.BorderSizePixel = 0
+		marco.Parent = sg
+		Instance.new("UICorner", marco).CornerRadius = UDim.new(0, 8)
+		local titulo = Instance.new("TextLabel")
+		titulo.BackgroundTransparency = 1
+		titulo.Position = UDim2.fromOffset(12, 8)
+		titulo.Size = UDim2.new(1, -24, 0, 22)
+		titulo.Font = Enum.Font.GothamBold
+		titulo.TextSize = 15
+		titulo.TextColor3 = Color3.fromRGB(255, 90, 90)
+		titulo.TextXAlignment = Enum.TextXAlignment.Left
+		titulo.Text = "AdvancedSpy no pudo iniciar"
+		titulo.Parent = marco
+		local cuerpo = Instance.new("TextLabel")
+		cuerpo.BackgroundTransparency = 1
+		cuerpo.Position = UDim2.fromOffset(12, 34)
+		cuerpo.Size = UDim2.new(1, -24, 1, -78)
+		cuerpo.Font = Enum.Font.Code
+		cuerpo.TextSize = 13
+		cuerpo.TextColor3 = Color3.fromRGB(235, 235, 235)
+		cuerpo.TextWrapped = true
+		cuerpo.TextXAlignment = Enum.TextXAlignment.Left
+		cuerpo.TextYAlignment = Enum.TextYAlignment.Top
+		cuerpo.Text = tostring(msg)
+		cuerpo.Parent = marco
+		local btn = Instance.new("TextButton")
+		btn.Position = UDim2.new(0.5, -100, 1, -34)
+		btn.Size = UDim2.fromOffset(200, 26)
+		btn.BackgroundColor3 = Color3.fromRGB(60, 110, 220)
+		btn.Font = Enum.Font.GothamBold
+		btn.TextSize = 13
+		btn.TextColor3 = Color3.new(1, 1, 1)
+		btn.Text = "Reintentar (vuelve a cargar)"
+		btn.Parent = marco
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+		btn.MouseButton1Click:Connect(function()
+			pcall(function()
+				sg:Destroy()
+			end)
+			local ok, err = pcall(function()
+				return loadstring(game:HttpGet(URL_CRUDA))()
+			end)
+			if not ok then
+				MostrarErrorCarga("El reintento fallo: " .. tostring(err))
+			end
+		end)
+	end)
+end
+
+-- Carga Rayfield Gen2 (unica dependencia). Si falla, aviso visible y aborta.
 local Rayfield
 do
 	local ok, result = pcall(function()
 		return loadstring(game:HttpGet("https://sirius.menu/gen2"))()
 	end)
 	if not ok or not result then
-		Critico("No se pudo cargar Rayfield Gen2: " .. tostring(result))
+		local msg = "Rayfield Gen2 no cargo: " .. tostring(result)
+			.. "\n\nCausas posibles: tu executor no alcanza sirius.menu, o fallo la red."
+			.. "\nPulsa Reintentar; si sigue fallando, revisa tu conexion del executor."
+		Critico(msg)
+		MostrarErrorCarga(msg)
 		return
 	end
 	Rayfield = result
@@ -1313,7 +1381,9 @@ do
 		})
 	end)
 	if not ok or not Window then
-		Critico("CreateWindow fallo: " .. tostring(err))
+		local msg = "CreateWindow de Rayfield fallo: " .. tostring(err)
+		Critico(msg)
+		MostrarErrorCarga(msg)
 		return
 	end
 end
@@ -1523,37 +1593,50 @@ end
 -- API getgenv + arranque
 -- ============================================================================
 
-getgenv().AdvancedSpy = {
-	Version = "1.0.0",
-	Executor = NombreEjecutor,
-	Config = Config,
-	Registros = Registros,
-	Desinstalado = false,
-	Limpiar = LimpiarRegistros,
-	CopiarRegistros = CopiarRegistros,
-	GenerarScript = GenerarScript,
-	ToggleESP = ToggleESP,
-	Mostrar = MostrarPanel,
-	Ocultar = OcultarPanel,
-	Desinstalar = Desinstalar,
-}
-
--- Crear panel de registros y arrancar el spy.
-CrearPanel()
-local rutasHooks = InstalarHooks()
-EscanearRemotes()
-if not RescanCorriendo then
-	RescanCorriendo = true
-	task.spawn(function()
-		while not Desinstalado do
-			task.wait(Config.RescanSegundos)
-			if not Desinstalado and not IndexInstalado then
-				-- Sin hook index: escaneo de respaldo para remotes nuevos.
-				EscanearRemotes()
-			end
-		end
-	end)
+local okApi, errApi = pcall(function()
+	getgenv().AdvancedSpy = {
+		Version = "1.0.0",
+		Executor = NombreEjecutor,
+		Config = Config,
+		Registros = Registros,
+		Desinstalado = false,
+		Limpiar = LimpiarRegistros,
+		CopiarRegistros = CopiarRegistros,
+		GenerarScript = GenerarScript,
+		ToggleESP = ToggleESP,
+		Mostrar = MostrarPanel,
+		Ocultar = OcultarPanel,
+		Desinstalar = Desinstalar,
+	}
+end)
+if not okApi then
+	Critico("getgenv().AdvancedSpy fallo: " .. tostring(errApi))
+	MostrarErrorCarga("getgenv().AdvancedSpy fallo: " .. tostring(errApi))
 end
 
-Aviso("AdvancedSpy cargado · executor: " .. NombreEjecutor .. " · hooks: " .. rutasHooks)
-RefrescarLista()
+-- Crear panel de registros y arrancar el spy (bajo pcall: ningun fallo
+-- silencioso; si algo revienta, caja visible en vez de nada).
+local okArranque, errArranque = pcall(function()
+	CrearPanel()
+	local rutasHooks = InstalarHooks()
+	EscanearRemotes()
+	if not RescanCorriendo then
+		RescanCorriendo = true
+		task.spawn(function()
+			while not Desinstalado do
+				task.wait(Config.RescanSegundos)
+				if not Desinstalado and not IndexInstalado then
+					-- Sin hook index: escaneo de respaldo para remotes nuevos.
+					EscanearRemotes()
+				end
+			end
+		end)
+	end
+
+	Aviso("AdvancedSpy cargado · executor: " .. NombreEjecutor .. " · hooks: " .. rutasHooks)
+	RefrescarLista()
+end)
+if not okArranque then
+	Critico("arranque final fallo: " .. tostring(errArranque))
+	MostrarErrorCarga("Error al iniciar paneles/hooks: " .. tostring(errArranque))
+end
