@@ -23,13 +23,47 @@
 -- loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/13c29f42-vvv/roblox/advanced_spy.lua"))()
 -- ============================================================================
 
+-- ===== CANARY: senal visible desde la PRIMERA linea del archivo =====
+-- Si NO ves esta etiqueta al ejecutar, el archivo no arranco (problema de
+-- descarga/compilacion del loadstring, no del script).
+local function Canary(texto)
+	pcall(function()
+		local core = game:GetService("CoreGui")
+		local sg = core:FindFirstChild("AS_Canary")
+		if not sg then
+			sg = Instance.new("ScreenGui")
+			sg.Name = "AS_Canary"
+			sg.ResetOnSpawn = false
+			sg.DisplayOrder = 999999
+			sg.Parent = core
+			local l = Instance.new("TextLabel")
+			l.Name = "Estado"
+			l.Size = UDim2.fromOffset(680, 56)
+			l.Position = UDim2.new(0.5, -340, 0, 6)
+			l.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+			l.BackgroundTransparency = 0.15
+			l.BorderSizePixel = 0
+			l.Font = Enum.Font.Code
+			l.TextSize = 14
+			l.TextColor3 = Color3.fromRGB(120, 255, 170)
+			l.TextWrapped = true
+			l.Parent = sg
+		end
+		local l = sg:FindFirstChild("Estado")
+		l.Text = "[AdvancedSpy] " .. tostring(texto)
+	end)
+end
+Canary("1/6 arranco - el archivo SI se esta ejecutando")
+
 -- Guarda de doble carga.
 if getgenv().AdvancedSpy and not getgenv().AdvancedSpy.Desinstalado then
+	Canary("2/6 ya estaba cargado - mostrando panel")
 	if type(getgenv().AdvancedSpy.Mostrar) == "function" then
 		pcall(getgenv().AdvancedSpy.Mostrar)
 	end
 	return
 end
+Canary("2/6 guard OK - definiendo utilidades")
 
 -- ============================================================================
 -- Configuracion
@@ -317,6 +351,7 @@ end
 -- Carga Rayfield Gen2 (unica dependencia). CON TIMEOUT: si sirius.menu se
 -- queda colgado (no responde), a los 8s aparece la caja visible en vez de
 -- esperar para siempre en silencio.
+Canary("3/6 cargando Rayfield via sirius.menu (max 8s de espera)...")
 local Rayfield
 do
 	local resultado, fallo, listo = nil, nil, false
@@ -340,16 +375,19 @@ do
 			.. "\n\nSignifica que tu executor/red no alcanza sirius.menu (caido o bloqueado)."
 			.. "\nEspera unos minutos y pulsa Reintentar. Sin Rayfield no hay GUI: no es un fallo del spy."
 		Critico(msg)
+		Canary("FALLO 3/6: sirius.menu no respondio en 8s (bloqueado/caido)")
 		MostrarErrorCarga(msg)
 		return
 	end
 	if not resultado then
 		local msg = "Rayfield Gen2 no cargo: " .. tostring(fallo)
 		Critico(msg)
+		Canary("FALLO 3/6: " .. tostring(fallo))
 		MostrarErrorCarga(msg)
 		return
 	end
 	Rayfield = resultado
+	Canary("4/6 Rayfield OK - creando ventana")
 end
 
 -- Notificacion dentro de la GUI (nunca a la consola de Roblox).
@@ -1407,9 +1445,11 @@ do
 	if not ok or not Window then
 		local msg = "CreateWindow de Rayfield fallo: " .. tostring(err)
 		Critico(msg)
+		Canary("FALLO 5/6: " .. tostring(err))
 		MostrarErrorCarga(msg)
 		return
 	end
+	Canary("5/6 ventana OK - construyendo GUI y hooks")
 end
 
 local buildOk, buildErr = xpcall(function()
@@ -1531,6 +1571,7 @@ end, debug.traceback)
 
 if not buildOk then
 	Critico("Construccion fallo: " .. tostring(buildErr))
+	Canary("AVISO 5/6: GUI parcial - " .. tostring(buildErr))
 end
 if #buildErrors > 0 then
 	Aviso("Piezas con error: " .. table.concat(buildErrors, " | "))
@@ -1635,6 +1676,7 @@ local okApi, errApi = pcall(function()
 end)
 if not okApi then
 	Critico("getgenv().AdvancedSpy fallo: " .. tostring(errApi))
+	Canary("FALLO API getgenv: " .. tostring(errApi))
 	MostrarErrorCarga("getgenv().AdvancedSpy fallo: " .. tostring(errApi))
 end
 
@@ -1660,7 +1702,10 @@ local okArranque, errArranque = pcall(function()
 	Aviso("AdvancedSpy cargado · executor: " .. NombreEjecutor .. " · hooks: " .. rutasHooks)
 	RefrescarLista()
 end)
-if not okArranque then
+if okArranque then
+	Canary("6/6 LISTO - AdvancedSpy corriendo · executor: " .. NombreEjecutor .. " · (esta etiqueta se puede ignorar)")
+else
 	Critico("arranque final fallo: " .. tostring(errArranque))
+	Canary("FALLO 6/6: " .. tostring(errArranque))
 	MostrarErrorCarga("Error al iniciar paneles/hooks: " .. tostring(errArranque))
 end
