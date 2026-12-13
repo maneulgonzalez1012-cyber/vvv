@@ -606,12 +606,45 @@ local function ExplorarRemotes()
 	table.insert(lines, "Si aparece algun remote de mejora o control nuevo aqui, mandame esta salida.")
 
 	-- Bloque final compacto: es el que se debe capturar (la cola de la consola).
+	if #attrsTexto > 200 then
+		attrsTexto = attrsTexto:sub(1, 200) .. "..."
+	end
+	local rtxt
+	if #nombresRemotes > 15 then
+		local parte = {}
+		for i = 1, 15 do
+			table.insert(parte, nombresRemotes[i])
+		end
+		rtxt = table.concat(parte, ", ") .. " ... +" .. (#nombresRemotes - 15)
+	else
+		rtxt = #nombresRemotes > 0 and table.concat(nombresRemotes, ", ") or "ninguno"
+	end
+	local otxt
+	if #otrosMatch > 8 then
+		local parte = {}
+		for i = 1, 8 do
+			table.insert(parte, otrosMatch[i])
+		end
+		otxt = table.concat(parte, " | ") .. " ... +" .. (#otrosMatch - 8)
+	else
+		otxt = #otrosMatch > 0 and table.concat(otrosMatch, " | ") or "ninguno"
+	end
+	local ctxt
+	if #candidatos > 10 then
+		local parte = {}
+		for i = 1, 10 do
+			table.insert(parte, candidatos[i])
+		end
+		ctxt = table.concat(parte, " | ") .. " ... +" .. (#candidatos - 10)
+	else
+		ctxt = #candidatos > 0 and table.concat(candidatos, " | ") or "ninguno"
+	end
 	table.insert(lines, "== COPIA ESTA PARTE ==")
-	table.insert(lines, "Remotes folder: " .. table.concat(nombresRemotes, ", "))
-	table.insert(lines, "Otros remotes: " .. n2 .. " total | con keywords: " .. (#otrosMatch > 0 and table.concat(otrosMatch, " | ") or "ninguno"))
 	table.insert(lines, "Carro: " .. (car and car.Name or "no encontrado") .. " | remotes: " .. (#carroRemotes > 0 and table.concat(carroRemotes, ", ") or "ninguno"))
 	table.insert(lines, "Atributos: " .. attrsTexto)
-	table.insert(lines, "Modulos utiles: " .. (#candidatos > 0 and table.concat(candidatos, " | ") or "ninguno") .. " (de " .. math.max(n4 - ruido4, 0) .. " sin ruido)")
+	table.insert(lines, "Otros remotes: " .. n2 .. " total | keywords: " .. otxt)
+	table.insert(lines, "Remotes folder (" .. #nombresRemotes .. "): " .. rtxt)
+	table.insert(lines, "Modulos utiles: " .. ctxt .. " (de " .. math.max(n4 - ruido4, 0) .. " sin ruido)")
 
 	local texto = table.concat(lines, "\n")
 	print("[CDT REMOTES]\n" .. texto)
