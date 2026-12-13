@@ -367,18 +367,42 @@ local function Diagnosticar()
 			local lista = (type(chassis) == "table" and SafeGet(chassis, "GearSpeeds") == nil) and chassis or { chassis }
 			for i, t in ipairs(lista) do
 				table.insert(lines, "Estrategia: " .. estrategia .. (i > 1 and (" #" .. i) or ""))
-				for _, campo in ipairs({ "GearSpeeds", "GearAccels", "GearTorques", "BrakePower", "TurnSpeed", "ShiftTime" }) do
-					local v = SafeGet(t, campo)
-					if type(v) == "table" then
-						local partes = {}
-						for k, val in pairs(v) do
-							table.insert(partes, tostring(k) .. "=" .. tostring(val))
+				-- Volcado COMPLETO de la tabla: todas las claves, no solo las conocidas,
+				-- para ver tambien mejoras (engine/turbo/brake) u otros campos nuevos.
+				local claves = {}
+				local omitidas = 0
+				local okDump = pcall(function()
+					for k, v in pairs(t) do
+						if type(v) == "function" then
+							omitidas = omitidas + 1
+						elseif type(v) == "table" then
+							local partes = {}
+							for kk, vv in pairs(v) do
+								table.insert(partes, tostring(kk) .. "=" .. tostring(vv))
+							end
+							table.sort(partes)
+							table.insert(claves, tostring(k) .. "={" .. table.concat(partes, ", ") .. "}")
+						else
+							table.insert(claves, tostring(k) .. "=" .. tostring(v))
 						end
-						table.sort(partes)
-						table.insert(lines, "  " .. campo .. " {" .. table.concat(partes, ", ") .. "}")
-					else
-						table.insert(lines, "  " .. campo .. " = " .. tostring(v))
 					end
+				end)
+				if not okDump then
+					table.insert(lines, "  (no se pudo volcar la tabla)")
+				end
+				table.sort(claves)
+				local tope = #claves
+				if tope > 60 then
+					tope = 60
+				end
+				for j = 1, tope do
+					table.insert(lines, "  " .. claves[j])
+				end
+				if #claves > tope then
+					table.insert(lines, "  ... +" .. (#claves - tope) .. " claves mas")
+				end
+				if omitidas > 0 then
+					table.insert(lines, "  (" .. omitidas .. " funciones omitidas)")
 				end
 			end
 		end
@@ -399,6 +423,143 @@ local function Diagnosticar()
 	end
 	local texto = table.concat(lines, "\n")
 	print("[CDT DIAG]\n" .. texto)
+	return texto
+end
+
+-- ============================================================
+-- Explorar remotes: mapa completo de canales cliente->servidor.
+-- Remotes documentados en scripts publicados de CDT (2022-2026):
+--   ReplicatedStorage.Remotes.Seat      -> FireServer(asiento)
+--   ReplicatedStorage.Remotes.Spawn     -> FireServer(nombreAuto)
+--   <carro>.ChassisMain.Flip            -> FireServer()
+--   <carro>.ChassisMain.Lights          -> FireServer(bool, bool)
+--   ReplicatedStorage.Remotes.Collectibles.TryToCollect -> FireServer(objeto)
+-- Ninguno de ellos controla torque/velocidad/freno: la potencia va por
+-- StatsModule/GearSpeeds (lo que ya maneja el tuner). Este volcado sirve
+-- para ver si la version actual del juego agrego remotes nuevos
+-- (upgrade, tune, drive...) y confirmarlo en vivo, sin disparar ninguno.
+-- ============================================================
+
+local function ExplorarRemotes()
+	local lines = {}
+	local rs = game:GetService("ReplicatedStorage")
+	local pref = "ReplicatedStorage."
+	local kw = {
+		"seat", "spawn", "flip", "light", "drive", "throttle", "gear", "shift",
+		"speed", "torque", "engine", "brake", "turbo", "upgrade", "tune",
+		"stats", "control", "velocity", "jump", "race",
+	}
+	local function marcar(nombre)
+		local low = string.lower(nombre)
+		for _, k in ipairs(kw) do
+			if string.find(low, k, 1, true) then
+				return "   <-- coincide: " .. k
+			end
+		end
+		return ""
+	end
+
+	-- 1) Carpeta Remotes (la documentada).
+	local remotes = rs:FindFirstChild("Remotes")
+	if remotes then
+		table.insert(lines, "== ReplicatedStorage.Remotes ==")
+		local n = 0
+		for _, c in ipairs(remotes:GetDescendants()) do
+			if c:IsA("RemoteEvent") or c:IsA("RemoteFunction") then
+				n = n + 1
+				table.insert(lines, "  " .. c.ClassName .. " " .. c.Name .. marcar(c.Name))
+			end
+		end
+		if n == 0 then
+			table.insert(lines, "  (vacia)")
+		end
+	else
+		table.insert(lines, "== ReplicatedStorage.Remotes: no existe en esta version ==")
+	end
+
+	-- 2) Otros remotes fuera de esa carpeta.
+	table.insert(lines, "== Otros remotes en ReplicatedStorage ==")
+	local n2 = 0
+	local ok2 = pcall(function()
+		for _, c in ipairs(rs:GetDescendants()) do
+			if (c:IsA("RemoteEvent") or c:IsA("RemoteFunction")) and (not remotes or not c:IsDescendantOf(remotes)) then
+				n2 = n2 + 1
+				if n2 <= 40 then
+					table.insert(lines, "  " .. c.ClassName .. " " .. c:GetFullName():sub(#pref + 1) .. marcar(c.Name))
+				end
+			end
+		end
+	end)
+	if not ok2 then
+		table.insert(lines, "  (error al recorrer ReplicatedStorage)")
+	elseif n2 == 0 then
+		table.insert(lines, "  (ninguno)")
+	elseif n2 > 40 then
+		table.insert(lines, "  ... +" .. (n2 - 40) .. " mas")
+	end
+
+	-- 3) Remotes del carro (ChassisMain documentado) + atributos del carro.
+	local car = FindCarModel()
+	if car then
+		table.insert(lines, "== Remotes del carro: " .. car.Name .. " ==")
+		local n3 = 0
+		local ok3 = pcall(function()
+			for _, c in ipairs(car:GetDescendants()) do
+				if c:IsA("RemoteEvent") or c:IsA("RemoteFunction") then
+					n3 = n3 + 1
+					table.insert(lines, "  " .. c.ClassName .. " " .. c.Name .. marcar(c.Name))
+				end
+			end
+		end)
+		if not ok3 then
+			table.insert(lines, "  (error al recorrer el carro)")
+		elseif n3 == 0 then
+			table.insert(lines, "  (ninguno)")
+		end
+		local attrs = car:GetAttributes()
+		local partes = {}
+		for k, v in pairs(attrs) do
+			table.insert(partes, tostring(k) .. "=" .. tostring(v))
+		end
+		table.sort(partes)
+		if #partes > 0 then
+			table.insert(lines, "== Atributos del carro (mejoras visibles?) ==")
+			table.insert(lines, "  " .. table.concat(partes, ", "))
+		else
+			table.insert(lines, "== Atributos del carro: ninguno ==")
+		end
+	else
+		table.insert(lines, "== Sin carro: subete/spawna para ver sus remotes ==")
+	end
+
+	-- 4) ModuleScripts compartidos: logica que el servidor podria leer.
+	table.insert(lines, "== ModuleScripts en ReplicatedStorage ==")
+	local n4 = 0
+	local ok4 = pcall(function()
+		for _, c in ipairs(rs:GetDescendants()) do
+			if c:IsA("ModuleScript") then
+				n4 = n4 + 1
+				if n4 <= 30 then
+					table.insert(lines, "  " .. c:GetFullName():sub(#pref + 1))
+				end
+			end
+		end
+	end)
+	if not ok4 then
+		table.insert(lines, "  (error)")
+	elseif n4 == 0 then
+		table.insert(lines, "  (ninguno)")
+	elseif n4 > 30 then
+		table.insert(lines, "  ... +" .. (n4 - 30) .. " mas")
+	end
+
+	table.insert(lines, "== Resumen ==")
+	table.insert(lines, "Documentado: Seat/Spawn (asiento/auto), Flip/Lights (chasis).")
+	table.insert(lines, "Potencia (torque/velocidad/freno/marchas): por StatsModule/GearSpeeds, no por remote.")
+	table.insert(lines, "Si aparece algun remote de mejora o control nuevo aqui, mandame esta salida.")
+
+	local texto = table.concat(lines, "\n")
+	print("[CDT REMOTES]\n" .. texto)
 	return texto
 end
 
@@ -613,6 +774,16 @@ local buildOk, buildErr = xpcall(function()
 			callback = function()
 				local texto = Diagnosticar()
 				Notify("CDT Tuner", "Diagnostico en consola (F9). Linea 1: " .. (texto:sub(1, 60) or ""), 8)
+			end,
+		})
+	end)
+	Try("Button explorar remotes", function()
+		Tab:CreateButton({
+			name = "Explorar remotes",
+			description = "Lista remotes de ReplicatedStorage y del carro (Seat/Spawn/Flip/Lights...) en consola",
+			callback = function()
+				local texto = ExplorarRemotes()
+				Notify("CDT Tuner", "Remotes en consola (F9). " .. (texto:find("upgrade") and "Hay remotes de upgrade/tune!" or "Potencia no va por remote."), 8)
 			end,
 		})
 	end)
