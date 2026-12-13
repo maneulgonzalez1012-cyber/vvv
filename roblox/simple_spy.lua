@@ -15,6 +15,8 @@
 --   4) Buscar instancias / buscar tablas GC / listar remotes / guardar log.
 --   5) Function info en args (debug.getinfo, gated).
 -- Gating: cada API del executor se comprueba antes de usarse.
+-- Anti-flood: la llamada original SIEMPRE pasa primero con sus args intactos;
+-- el log va diferido (task.defer) con rate-limit para no frenar el juego.
 --
 -- Loadstring:
 -- loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/13c29f42-vvv/roblox/simple_spy.lua"))()
@@ -47,6 +49,14 @@ local conectados = {}
 local conexiones = {}
 local MAX_EVENTOS = 200
 local MAX_CONSOLA = 500
+
+-- Anti-flood: el spy NUNCA debe frenar el juego (rate-limit + dedupe).
+local RATE_MAX = 24          -- como maximo 24 filas nuevas por segundo
+local rateUsados = 0
+local rateVentanaT = 0
+local OmitidosRate = 0
+local UltimaLinea = ""
+local UltimaLineaT = 0
 
 local ANCHO = 480
 local ALTO = 360
@@ -635,6 +645,20 @@ end
 -- Registro de eventos (filtro + excluidos + cap + panel + consola)
 -- ============================================================
 
+local function PasarRate()
+	local ahora = os.clock()
+	if ahora - rateVentanaT >= 1 then
+		rateVentanaT = ahora
+		rateUsados = 0
+	end
+	if rateUsados >= RATE_MAX then
+		OmitidosRate = OmitidosRate + 1
+		return false
+	end
+	rateUsados = rateUsados + 1
+	return true
+end
+
 local function Emitir(linea, paraFiltro, ev)
 	if Excluidos[ev.path] then
 		return
@@ -642,6 +666,23 @@ local function Emitir(linea, paraFiltro, ev)
 	local low = string.lower(paraFiltro)
 	if Palabra ~= "" and not string.find(low, string.lower(Palabra), 1, true) then
 		return
+	end
+	-- Dedupe: la misma linea en menos de 1 s solo se cuenta (tycoon spam).
+	local ahora = os.clock()
+	if linea == UltimaLinea and (ahora - UltimaLineaT) < 1 then
+		UltimaLineaT = ahora
+		OmitidosRate = OmitidosRate + 1
+		return
+	end
+	UltimaLinea = linea
+	UltimaLineaT = ahora
+	if not PasarRate() then
+		return
+	end
+	if OmitidosRate > 0 then
+		local extra = OmitidosRate
+		OmitidosRate = 0
+		Log("[spy] (+" .. extra .. " eventos omitidos por anti-flood)")
 	end
 	EventosLog = EventosLog + 1
 	table.insert(Eventos, ev)
@@ -691,12 +732,15 @@ local function Emitir(linea, paraFiltro, ev)
 	end
 end
 
-local function Registrar(metodo, rem, pack)
+local function Registrar(metodo, rem, pack, packRet)
 	local path = tostring(rem)
 	pcall(function()
 		path = rem:GetFullName()
 	end)
 	local args = fmtPack(pack)
+	if packRet then
+		args = args .. "  => resultados: " .. fmtPack(packRet)
+	end
 	local linea = metodo .. " " .. path .. " | " .. args
 	Emitir(linea, path .. " " .. args, {
 		metodo = metodo,
@@ -873,8 +917,15 @@ local function ConectarTodos()
 					conectados[d] = true
 					local okC, conn = pcall(function()
 						return d.OnClientEvent:Connect(function(...)
-							if Espia then
-								local pack = table.pack(...)
+							if not Espia then
+								return
+							end
+							local pack = table.pack(...)
+							-- Log diferido: la recepcion del evento no espera al spy.
+							task.defer(function()
+								if not Espia then
+									return
+								end
 								local path = tostring(d)
 								pcall(function()
 									path = d:GetFullName()
@@ -887,7 +938,7 @@ local function ConectarTodos()
 									pack = pack,
 									linea = linea,
 								})
-							end
+							end)
 						end)
 					end)
 					if okC and conn then
@@ -913,18 +964,27 @@ local function instalarHook()
 		old = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
 			local metodo = getnamecallmethod()
 			if Espia and (metodo == "FireServer" or metodo == "InvokeServer") then
-				local okE, esRemote = pcall(function()
-					return self:IsA("RemoteEvent") or self:IsA("RemoteFunction")
-				end)
-				if okE and esRemote then
-					if metodo == "InvokeServer" then
-						local pack = table.pack(old(self, ...))
-						pcall(Registrar, metodo, self, pack)
-						return table.unpack(pack, 1, pack.n)
-					end
-					pcall(Registrar, metodo, self, table.pack(...))
-					return old(self, ...)
+				-- Los argumentos NUNCA se tocan para el llamado original.
+				-- Primero la llamada real, despues el log (diferido): el juego
+				-- no puede verse afectado por el trabajo del spy.
+				-- Sin IsA u otras metodos sobre self aqui: evita reentrada.
+				local pack = table.pack(...)
+				if metodo == "InvokeServer" then
+					local packRet = table.pack(old(self, ...))
+					task.defer(function()
+						if Espia then
+							pcall(Registrar, metodo, self, pack, packRet)
+						end
+					end)
+					return table.unpack(packRet, 1, packRet.n)
 				end
+				old(self, ...)
+				task.defer(function()
+					if Espia then
+						pcall(Registrar, metodo, self, pack, nil)
+					end
+				end)
+				return
 			end
 			return old(self, ...)
 		end))
@@ -947,8 +1007,10 @@ local function ToggleEspia(estado)
 		Notify("SimpleSpy", "Espia activo: " .. modo, 8)
 		task.spawn(function()
 			while EspiaLoop do
-				ConectarTodos()
-				task.wait(5)
+				task.wait(10)
+				if EspiaLoop then
+					ConectarTodos()
+				end
 			end
 		end)
 	else
@@ -1153,11 +1215,12 @@ local function Estado()
 		nExcl = nExcl + 1
 	end
 	local msg = string.format(
-		"palabra='%s' | espia=%s | modo=%s | eventos=%d | excluidos=%d | instancias=%d | tablas=%d | remotes=%d | decomp=%d",
+		"palabra='%s' | espia=%s | modo=%s | eventos=%d | omitidos=%d | excluidos=%d | instancias=%d | tablas=%d | remotes=%d | decomp=%d",
 		Palabra,
 		tostring(Espia),
 		modo,
 		EventosLog,
+		OmitidosRate,
 		nExcl,
 		BusqInstancias,
 		BusqTablas,
