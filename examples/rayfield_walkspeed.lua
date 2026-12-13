@@ -11,7 +11,17 @@
 -- Highlight, BillboardGui). Sin datos de juegos concretos. ESP e hitbox son
 -- solo cliente: no cambian el registro de hits del servidor.
 
-local Rayfield = loadstring(game:HttpGet("https://sirius.menu/gen2"))()
+-- Si el loadstring falla (bloqueo de red, executor sin HttpGet), que el fallo
+-- sea visible en consola en vez de morir en silencio.
+local Rayfield do
+	local ok, result = pcall(function()
+		return loadstring(game:HttpGet("https://sirius.menu/gen2"))()
+	end)
+	if not ok then
+		error("Vanta: no se pudo cargar Rayfield Gen2 — " .. tostring(result), 0)
+	end
+	Rayfield = result
+end
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -138,10 +148,9 @@ local function UpdateESPFor(player, character, camera)
 		return
 	end
 
-	-- self-heal: si el adornee (Head/HRP) murió, Roblox lo pone en nil
-	if not board.Adornee then
-		board.Adornee = character:FindFirstChild("Head") or root
-	end
+	-- Adornee se reasigna cada frame: si el Head murió (o el juego lo
+	-- reemplaza), apuntar al muerto dejaría el label invisible.
+	board.Adornee = character:FindFirstChild("Head") or root
 
 	local label = board:FindFirstChild("Label")
 	if not label then
@@ -229,6 +238,22 @@ end
 
 -- ── Bucle de render (auto-healing: cubre joins, respawns y rigs) ──
 local function RenderTick()
+	-- Re-aplica walk/jump en cada frame mientras estén armados: juegos que
+	-- reescriben WalkSpeed/JumpPower en su propio bucle nos pisarían si no.
+	if WalkArmed or JumpArmed then
+		local character = LocalPlayer.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			if WalkArmed and humanoid.WalkSpeed ~= CurrentWalkSpeed then
+				humanoid.WalkSpeed = CurrentWalkSpeed
+			end
+			if JumpArmed and (not humanoid.UseJumpPower or humanoid.JumpPower ~= CurrentJumpPower) then
+				humanoid.UseJumpPower = true
+				humanoid.JumpPower = CurrentJumpPower
+			end
+		end
+	end
+
 	if HitboxEnabled then
 		for _, player in ipairs(Players:GetPlayers()) do
 			if player ~= LocalPlayer and player.Character then
@@ -250,7 +275,7 @@ local function RenderTick()
 end
 
 local function SyncRenderConn()
-	local needed = ESPEnabled or HitboxEnabled
+	local needed = ESPEnabled or HitboxEnabled or WalkArmed or JumpArmed
 	if needed and not RenderConn then
 		RenderConn = RunService.RenderStepped:Connect(RenderTick)
 	elseif not needed and RenderConn then
@@ -308,6 +333,7 @@ playerTab:CreateSlider({
 		CurrentWalkSpeed = Value
 		WalkArmed = Value ~= DEFAULT_WALKSPEED
 		ApplyMovementToCurrent()
+		SyncRenderConn()
 	end,
 })
 
@@ -323,6 +349,7 @@ playerTab:CreateSlider({
 		CurrentJumpPower = Value
 		JumpArmed = Value ~= DEFAULT_JUMPPOWER
 		ApplyMovementToCurrent()
+		SyncRenderConn()
 	end,
 })
 
