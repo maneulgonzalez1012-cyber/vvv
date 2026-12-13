@@ -1434,14 +1434,31 @@ local function Try(label, fn)
 end
 
 do
-	local ok, err = pcall(function()
-		Window = Rayfield:CreateWindow({
-			name = "AdvancedSpy",
-			subtitle = "Executor: " .. NombreEjecutor,
-			sidebarLayout = true,
-			theme = "cobalt",
-		})
+	local ok, err, listo = nil, nil, false
+	task.spawn(function()
+		ok, err = pcall(function()
+			Window = Rayfield:CreateWindow({
+				name = "AdvancedSpy",
+				subtitle = "Executor: " .. NombreEjecutor,
+				sidebarLayout = true,
+				theme = "cobalt",
+			})
+		end)
+		listo = true
 	end)
+	local t0 = os.clock()
+	while not listo and (os.clock() - t0) < 12 do
+		task.wait(0.1)
+	end
+	if not listo then
+		local msg = "Rayfield:CreateWindow no respondio en 12 segundos (se colgo)."
+			.. "\n\nEl loader de Rayfield Gen2 se traba construyendo la ventana en TU executor."
+			.. "\nCorre la Prueba A (ventana minima) del mensaje de diagnostico para confirmarlo."
+		Critico(msg)
+		Canary("FALLO 5/6: CreateWindow COLGADO 12s (Gen2 + tu executor)")
+		MostrarErrorCarga(msg)
+		return
+	end
 	if not ok or not Window then
 		local msg = "CreateWindow de Rayfield fallo: " .. tostring(err)
 		Critico(msg)
