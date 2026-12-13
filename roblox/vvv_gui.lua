@@ -83,6 +83,7 @@ local ESPConfig = {
 	HitboxEnabled = false,
 	HitboxSize = 5,
 	HitboxVisible = true,
+	HitboxNoQuery = false,
 }
 
 -- ============================================================
@@ -97,7 +98,10 @@ local OriginalHitbox = {}
 local ESPRenderConnection = nil
 local HitboxHeartbeatConnection = nil
 local HitboxRenderConnection = nil
+local HitboxSteppedConnection = nil
 local HotkeyConnection = nil
+local HitboxReverts = 0
+local RevertNoticeShown = false
 
 local function GetESPParent()
 	if gethui then
@@ -364,6 +368,25 @@ end
 -- HITBOX EXPANDER (universal: cambio de propiedades del HRP)
 -- ============================================================
 
+-- Notificacion segura (nunca rompe un callback por error de Notify).
+-- Se define aqui porque ApplyHitboxes la usa para avisar de reverts.
+local Window
+local function Notify(title, content, duration)
+	if not Window then
+		return
+	end
+	local ok, err = pcall(function()
+		Window:Notify({
+			title = title,
+			content = content,
+			duration = duration or 4,
+		})
+	end)
+	if not ok then
+		warn("[VVV] Notify fallo: " .. tostring(err))
+	end
+end
+
 -- Devuelve cuantos HRP toco en esta pasada.
 local function ApplyHitboxes()
 	for part in pairs(OriginalHitbox) do
@@ -390,12 +413,31 @@ local function ApplyHitboxes()
 						Transparency = rootPart.Transparency,
 						Color = rootPart.Color,
 						Material = rootPart.Material,
+						CanQuery = rootPart.CanQuery,
+						CanTouch = rootPart.CanTouch,
 					}
 					OriginalHitbox[rootPart] = entry
 				end
+				-- Detector de reverts: si el tamano cambio sin que nosotros lo
+				-- cambiemos, algo lo reseteo (anti-cheat local o servidor).
+				if entry.LastSetSize and rootPart.Size ~= entry.LastSetSize then
+					HitboxReverts = HitboxReverts + 1
+					if not RevertNoticeShown then
+						RevertNoticeShown = true
+						warn("[VVV] Algo reseteo el tamano del HRP. Reverts: " .. HitboxReverts)
+						Notify("Hitbox", "El juego esta reseteando el tamano (anti-cheat). Baja el tamano o revisa Estado del hitbox.", 8)
+					end
+				end
 				rootPart.Size = size
+				entry.LastSetSize = size
 				rootPart.CanCollide = false
 				rootPart.Massless = true
+				rootPart.CanTouch = true
+				if ESPConfig.HitboxNoQuery then
+					rootPart.CanQuery = false
+				else
+					rootPart.CanQuery = entry.CanQuery
+				end
 				if ESPConfig.HitboxVisible then
 					-- Caja roja neón: prueba visual de que el tamano aplica.
 					rootPart.Transparency = 0.4
@@ -423,6 +465,8 @@ local function RestoreHitboxes()
 				part.Transparency = original.Transparency
 				part.Color = original.Color
 				part.Material = original.Material
+				part.CanQuery = original.CanQuery
+				part.CanTouch = original.CanTouch
 			end)
 		end
 	end
@@ -465,13 +509,19 @@ local function StopESP()
 end
 
 local function StartHitbox()
-	-- Se aplica en RenderStepped (como los expanders clasicos) Y en Heartbeat
-	-- (tras la fisica): asi se re-aplica cada cuadro aunque el juego lo resetee.
+	-- Se aplica en Stepped + RenderStepped (como los expanders clasicos) Y en
+	-- Heartbeat (tras la fisica): tres puntos por cuadro para re-aplicar
+	-- aunque el juego lo resetee en otro momento del frame.
+	HitboxReverts = 0
+	RevertNoticeShown = false
 	if not HitboxRenderConnection then
 		HitboxRenderConnection = RunService.RenderStepped:Connect(SafeApplyHitboxes)
 	end
 	if not HitboxHeartbeatConnection then
 		HitboxHeartbeatConnection = RunService.Heartbeat:Connect(SafeApplyHitboxes)
+	end
+	if not HitboxSteppedConnection then
+		HitboxSteppedConnection = RunService.Stepped:Connect(SafeApplyHitboxes)
 	end
 end
 
@@ -483,6 +533,10 @@ local function StopHitbox()
 	if HitboxHeartbeatConnection then
 		HitboxHeartbeatConnection:Disconnect()
 		HitboxHeartbeatConnection = nil
+	end
+	if HitboxSteppedConnection then
+		HitboxSteppedConnection:Disconnect()
+		HitboxSteppedConnection = nil
 	end
 	RestoreHitboxes()
 end
@@ -505,24 +559,6 @@ local function Cleanup()
 	end
 	getgenv().VVV_GEN2_LOADED = nil
 	getgenv().VVV_GUI_LOADED = nil
-end
-
--- Notificacion segura (nunca rompe un callback por error de Notify).
-local Window
-local function Notify(title, content, duration)
-	if not Window then
-		return
-	end
-	local ok, err = pcall(function()
-		Window:Notify({
-			title = title,
-			content = content,
-			duration = duration or 4,
-		})
-	end)
-	if not ok then
-		warn("[VVV] Notify fallo: " .. tostring(err))
-	end
 end
 
 -- ============================================================
@@ -617,6 +653,35 @@ local function TestHitboxOnce()
 		end)
 	end
 	print("[VVV] TestHitbox applied = " .. tostring(applied))
+end
+
+-- Estado del hitbox: tamano actual vs esperado + reverts detectados.
+local function TestHitboxStatus()
+	local expected = ESPConfig.HitboxSize
+	local tracked, mismatched = 0, 0
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer then
+			local rootPart = GetCharacterParts(player)
+			if rootPart and OriginalHitbox[rootPart] then
+				tracked = tracked + 1
+				if math.abs(rootPart.Size.X - expected) > 0.01 then
+					mismatched = mismatched + 1
+				end
+			end
+		end
+	end
+	local msg
+	if tracked == 0 then
+		msg = "Sin HRP rastreados: activa Hitbox y busca enemigos vivos."
+	elseif HitboxReverts > 0 then
+		msg = string.format("Reverts: %d. %d/%d con tamano distinto a %.1f. El juego lo resetea: baja el tamano.", HitboxReverts, mismatched, tracked, expected)
+	elseif mismatched > 0 then
+		msg = string.format("%d/%d con tamano inesperado. Se re-aplica solo.", mismatched, tracked)
+	else
+		msg = string.format("OK: %d HRP a %.1f studs, 0 reverts. Si a tamanos altos no registra, es validacion del juego (rango/servidor).", tracked, expected)
+	end
+	Notify("Estado del hitbox", msg, 8)
+	print("[VVV] " .. msg)
 end
 
 -- ============================================================
@@ -813,6 +878,18 @@ local buildOk, buildErr = xpcall(function()
 			end,
 		})
 	end)
+	Try("Hitbox noquery toggle", function()
+		HitboxTab:CreateToggle({
+			name = "Atravesar raycasts",
+			description = "El HRP agrandado no interrumpe raycasts (prueba si el juego detecta por partes especificas)",
+			value = false,
+			flag = "HitboxNoQuery",
+			callback = function(value)
+				ESPConfig.HitboxNoQuery = value
+				SafeApplyHitboxes()
+			end,
+		})
+	end)
 	Try("Hitbox restore button", function()
 		HitboxTab:CreateButton({
 			name = "Restaurar Hitboxes",
@@ -870,6 +947,15 @@ local buildOk, buildErr = xpcall(function()
 			description = "Agranda HRP una vez y cuenta a cuantos toco",
 			callback = function()
 				TestHitboxOnce()
+			end,
+		})
+	end)
+	Try("Settings hitbox status", function()
+		SettingsTab:CreateButton({
+			name = "Estado del hitbox",
+			description = "Tamano actual, reverts detectados y si algo lo resetea",
+			callback = function()
+				TestHitboxStatus()
 			end,
 		})
 	end)
