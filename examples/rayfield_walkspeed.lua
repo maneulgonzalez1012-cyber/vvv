@@ -8,8 +8,11 @@
 -- example.client.luau y docs.sirius.menu/rayfield-gen2.
 --
 -- Alcance: solo Roblox estándar (Humanoid.WalkSpeed/JumpPower/UseJumpPower,
--- Highlight, BillboardGui). Sin datos de juegos concretos. ESP e hitbox son
--- solo cliente: no cambian el registro de hits del servidor.
+-- Highlight, BillboardGui). Sin datos de juegos concretos.
+-- Walk/jump se re-aplican en RenderStepped + Stepped + Heartbeat para ganarle
+-- a juegos que reescriben esas propiedades en cualquier evento del frame.
+-- El hitbox redimensiona el HumanoidRootPart de otros jugadores: detección
+-- solo cliente (raycasts/Touched locales); un hitreg del servidor no se afecta.
 
 -- Si el loadstring falla (bloqueo de red, executor sin HttpGet), que el fallo
 -- sea visible en consola en vez de morir en silencio.
@@ -46,16 +49,19 @@ local JumpWasArmed = false
 
 local ESPEnabled = false
 local HitboxEnabled = false
+local ShowHitbox = false
 local CurrentHitboxSize = 10
 
 local ESP_HIGHLIGHT = "VantaESPHighlight"
 local ESP_BOARD = "VantaESPBoard"
-local HITBOX_PART = "VantaHitboxPart"
 
 -- Originales por Humanoid (weak keys: el humanoide destruido se recolecta).
 local MovementOriginals = setmetatable({}, { __mode = "k" })
+-- Originales por HumanoidRootPart: tamaño y transparencia antes de tocarlos.
+local HitboxOriginals = setmetatable({}, { __mode = "k" })
 
 local RenderConn = nil
+local MovementConns = {}
 
 -- ── Movimiento ────────────────────────────────────────────
 local function ApplyMovement(humanoid)
@@ -70,21 +76,31 @@ local function ApplyMovement(humanoid)
 	end
 
 	if WalkArmed then
-		humanoid.WalkSpeed = CurrentWalkSpeed
+		if humanoid.WalkSpeed ~= CurrentWalkSpeed then
+			humanoid.WalkSpeed = CurrentWalkSpeed
+		end
 		WalkWasArmed = true
 	elseif WalkWasArmed then
 		-- vuelta al default: restaurar lo que el juego tenía, una sola vez
-		humanoid.WalkSpeed = original.walk
+		if humanoid.WalkSpeed ~= original.walk then
+			humanoid.WalkSpeed = original.walk
+		end
 		WalkWasArmed = false
 	end
 
 	if JumpArmed then
-		humanoid.UseJumpPower = true
-		humanoid.JumpPower = CurrentJumpPower
+		if not humanoid.UseJumpPower or humanoid.JumpPower ~= CurrentJumpPower then
+			humanoid.UseJumpPower = true
+			humanoid.JumpPower = CurrentJumpPower
+		end
 		JumpWasArmed = true
 	elseif JumpWasArmed then
-		humanoid.UseJumpPower = original.useJumpPower
-		humanoid.JumpPower = original.jumpPower
+		if humanoid.UseJumpPower ~= original.useJumpPower then
+			humanoid.UseJumpPower = original.useJumpPower
+		end
+		if humanoid.JumpPower ~= original.jumpPower then
+			humanoid.JumpPower = original.jumpPower
+		end
 		JumpWasArmed = false
 	end
 end
@@ -97,6 +113,31 @@ local function ApplyMovementToCurrent()
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid then
 		ApplyMovement(humanoid)
+	end
+end
+
+-- Enforcement en los TRES eventos del frame. Los juegos que reescriben
+-- WalkSpeed/JumpPower en Stepped o Heartbeat nos ganarían si solo corriéramos
+-- en RenderStepped; al conectarnos después que el juego, corremos después de
+-- ellos dentro de cada evento y el valor que ve la física es el nuestro.
+local function SyncMovementConn()
+	local needed = WalkArmed or JumpArmed
+	if needed and #MovementConns == 0 then
+		local function tick()
+			local character = LocalPlayer.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+			if humanoid then
+				ApplyMovement(humanoid)
+			end
+		end
+		MovementConns[#MovementConns + 1] = RunService.RenderStepped:Connect(tick)
+		MovementConns[#MovementConns + 1] = RunService.Stepped:Connect(tick)
+		MovementConns[#MovementConns + 1] = RunService.Heartbeat:Connect(tick)
+	elseif not needed and #MovementConns > 0 then
+		for _, conn in ipairs(MovementConns) do
+			conn:Disconnect()
+		end
+		table.clear(MovementConns)
 	end
 end
 
@@ -181,79 +222,85 @@ local function ClearESP()
 	end
 end
 
--- ── Hitbox ────────────────────────────────────────────────
+-- ── Hitbox: redimensiona el HumanoidRootPart de otros jugadores ──
+-- Cubre raycasts, Touched y juegos que chequean el nombre de la parte; una
+-- parte weldada extra no disparaba Touched ni pasaba chequeos de nombre.
 local function EnsureHitbox(character)
 	local root = character:FindFirstChild("HumanoidRootPart")
-	if not root then
+	if not root or not root:IsA("BasePart") then
 		return
 	end
 
-	local size = CurrentHitboxSize
-	local part = character:FindFirstChild(HITBOX_PART)
+	local original = HitboxOriginals[root]
+	if not original then
+		-- capturar ANTES de la primera modificación de esta sesión
+		original = {
+			size = root.Size,
+			transparency = root.Transparency,
+			color = root.Color,
+		}
+		HitboxOriginals[root] = original
+	end
 
+	local size = CurrentHitboxSize
 	if size <= 0 then
-		if part then
-			part:Destroy()
+		if root.Size ~= original.size then
+			root.Size = original.size
+		end
+		if ShowHitbox then
+			if root.Transparency ~= 0.5 then
+				root.Transparency = 0.5
+			end
+		elseif root.Transparency ~= original.transparency then
+			root.Transparency = original.transparency
 		end
 		return
 	end
 
 	local wanted = Vector3.new(size, size, size)
-	if part then
-		if part.Size ~= wanted then
-			part.Size = wanted
-		end
-		return
+	if root.Size ~= wanted then
+		root.Size = wanted
 	end
 
-	-- Parte invisible massless: no cambia la física del personaje ni se
-	-- replica al servidor; solo la ven los raycasts de este cliente.
-	part = Instance.new("Part")
-	part.Name = HITBOX_PART
-	part.Size = wanted
-	part.Transparency = 1
-	part.CanCollide = false
-	part.CanTouch = false
-	part.CanQuery = true
-	part.Massless = true
-	part.CFrame = root.CFrame
-
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = root
-	weld.Part1 = part
-	weld.Parent = part
-
-	part.Parent = character
+	if ShowHitbox then
+		if root.Transparency ~= 0.5 then
+			root.Transparency = 0.5
+		end
+		if root.Color ~= Color3.fromRGB(255, 64, 64) then
+			root.Color = Color3.fromRGB(255, 64, 64)
+		end
+	elseif root.Transparency ~= original.transparency then
+		root.Transparency = original.transparency
+		if root.Color ~= original.color then
+			root.Color = original.color
+		end
+	end
 end
 
 local function ClearHitboxes()
 	for _, player in ipairs(Players:GetPlayers()) do
 		local character = player.Character
-		local part = character and character:FindFirstChild(HITBOX_PART)
-		if part then
-			part:Destroy()
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			local original = HitboxOriginals[root]
+			if original then
+				if root.Size ~= original.size then
+					root.Size = original.size
+				end
+				if root.Transparency ~= original.transparency then
+					root.Transparency = original.transparency
+				end
+				if root.Color ~= original.color then
+					root.Color = original.color
+				end
+				HitboxOriginals[root] = nil
+			end
 		end
 	end
 end
 
 -- ── Bucle de render (auto-healing: cubre joins, respawns y rigs) ──
 local function RenderTick()
-	-- Re-aplica walk/jump en cada frame mientras estén armados: juegos que
-	-- reescriben WalkSpeed/JumpPower en su propio bucle nos pisarían si no.
-	if WalkArmed or JumpArmed then
-		local character = LocalPlayer.Character
-		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-		if humanoid then
-			if WalkArmed and humanoid.WalkSpeed ~= CurrentWalkSpeed then
-				humanoid.WalkSpeed = CurrentWalkSpeed
-			end
-			if JumpArmed and (not humanoid.UseJumpPower or humanoid.JumpPower ~= CurrentJumpPower) then
-				humanoid.UseJumpPower = true
-				humanoid.JumpPower = CurrentJumpPower
-			end
-		end
-	end
-
 	if HitboxEnabled then
 		for _, player in ipairs(Players:GetPlayers()) do
 			if player ~= LocalPlayer and player.Character then
@@ -275,7 +322,7 @@ local function RenderTick()
 end
 
 local function SyncRenderConn()
-	local needed = ESPEnabled or HitboxEnabled or WalkArmed or JumpArmed
+	local needed = ESPEnabled or HitboxEnabled
 	if needed and not RenderConn then
 		RenderConn = RunService.RenderStepped:Connect(RenderTick)
 	elseif not needed and RenderConn then
@@ -333,7 +380,7 @@ playerTab:CreateSlider({
 		CurrentWalkSpeed = Value
 		WalkArmed = Value ~= DEFAULT_WALKSPEED
 		ApplyMovementToCurrent()
-		SyncRenderConn()
+		SyncMovementConn()
 	end,
 })
 
@@ -349,7 +396,7 @@ playerTab:CreateSlider({
 		CurrentJumpPower = Value
 		JumpArmed = Value ~= DEFAULT_JUMPPOWER
 		ApplyMovementToCurrent()
-		SyncRenderConn()
+		SyncMovementConn()
 	end,
 })
 
@@ -378,12 +425,34 @@ hitboxTab:CreateSection({ name = "Hitbox" })
 
 hitboxTab:CreateToggle({
 	name = "Hitbox Expander",
-	description = "Parte invisible que expande la hitbox de otros jugadores. Solo cliente.",
+	description = "Redimensiona el HumanoidRootPart de otros jugadores. Solo cliente.",
 	flag = "Hitbox",
 	callback = function(Enabled)
 		HitboxEnabled = Enabled
 		if not Enabled then
 			ClearHitboxes()
+		end
+		SyncRenderConn()
+	end,
+})
+
+hitboxTab:CreateToggle({
+	name = "Show Hitbox",
+	description = "Pinta de rojo el HRP expandido (transparencia 0.5) para ver que aplica.",
+	flag = "ShowHitbox",
+	callback = function(Enabled)
+		ShowHitbox = Enabled
+		if not Enabled then
+			-- restaurar look original de las partes ya tocadas
+			for _, player in ipairs(Players:GetPlayers()) do
+				local character = player.Character
+				local root = character and character:FindFirstChild("HumanoidRootPart")
+				local original = root and HitboxOriginals[root]
+				if original then
+					root.Transparency = original.transparency
+					root.Color = original.color
+				end
+			end
 		end
 		SyncRenderConn()
 	end,
