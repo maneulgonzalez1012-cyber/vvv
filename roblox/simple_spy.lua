@@ -1,16 +1,20 @@
--- SIMPLE SPY COMPLETO | Espia universal estilo SimpleSpy real (Rayfield Gen2).
+-- SIMPLE SPY COMPLETO v2 | Espia universal estilo SimpleSpy real (Rayfield Gen2).
+-- SIN nada en la consola de Roblox (F9): todo va a la consola propia de la GUI.
+--
+-- GUI custom "SimpleSpy" (arrastrable + minimizable + ocultable):
+--   Pestana "Remotes": lista en vivo de eventos (click = copiar linea).
+--   Pestana "Consola": TODO el output del script (busquedas, descompilar,
+--                      R2S, estado, eventos...), click = copiar linea.
+-- Controles en la ventana Rayfield Gen2 (pestanas Spy).
+--
 -- Features:
---   1) Lista GUI de eventos en vivo (panel a la derecha, click = copiar linea).
---   2) Espia de remotes: FireServer/InvokeServer (hook __namecall, con
---      resultados de InvokeServer) + OnClientEvent (Roblox estandar).
---   3) Remote-to-Script (R2S): genera el script del ultimo evento y lo copia.
---   4) Repetir el ultimo remote (FireServer/InvokeServer con los args logueados).
---   5) Descompilar: busca scripts por palabra clave y llama a decompile
---      (gated); si hay writefile, guarda en SimpleSpy/*.lua.
---   6) Buscar instancias / buscar tablas GC / listar remotes / excluir remote /
---      guardar log / function info en los args (debug.getinfo, gated).
--- Filtro por palabra clave (vacio = todo). Gating: cada API del executor se
--- comprueba antes de usarse y se avisa si falta.
+--   1) Espia: FireServer/InvokeServer (hook __namecall, con resultados de
+--      InvokeServer) + OnClientEvent (Roblox estandar).
+--   2) Remote-to-Script (R2S), repetir ultimo remote, excluir remote.
+--   3) Descompilar scripts (decompile gated) + guardar en SimpleSpy/ (writefile).
+--   4) Buscar instancias / buscar tablas GC / listar remotes / guardar log.
+--   5) Function info en args (debug.getinfo, gated).
+-- Gating: cada API del executor se comprueba antes de usarse.
 --
 -- Loadstring:
 -- loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/13c29f42-vvv/roblox/simple_spy.lua"))()
@@ -23,6 +27,7 @@ end
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
 local LocalPlayer = Players.LocalPlayer
 
 -- Estado compartido.
@@ -36,11 +41,16 @@ local BusqTablas = 0
 local RemotesListados = 0
 local Descompilados = 0
 
-local Eventos = {}       -- {metodo, path, pack, linea, copiable}
-local Excluidos = {}     -- path -> true (ExcludeRemote estilo SimpleSpy)
+local Eventos = {}
+local Excluidos = {}
 local conectados = {}
 local conexiones = {}
 local MAX_EVENTOS = 200
+local MAX_CONSOLA = 500
+
+local ANCHO = 480
+local ALTO = 360
+local ALTO_TITULO = 30
 
 local kwRemote = {
 	"seat", "spawn", "flip", "light", "drive", "throttle", "gear", "shift",
@@ -55,7 +65,7 @@ local SERVICIOS = {
 }
 
 -- ============================================================
--- Formato de valores (con function info si debug.getinfo existe)
+-- Formato de valores (function info si debug.getinfo existe)
 -- ============================================================
 
 local function fmtValor(v)
@@ -101,7 +111,387 @@ local function fmtPack(pack)
 end
 
 -- ============================================================
--- Rayfield Gen2 + Notify (definido ANTES de las funciones que lo usan)
+-- Copiar (sin dependencias: usa Log mas abajo via buffer)
+-- ============================================================
+
+local Log -- forward: se define tras crear el panel
+
+local function CopiarTexto(txt)
+	if type(setclipboard) == "function" then
+		local ok = pcall(setclipboard, txt)
+		if ok then
+			if Log then
+				Log("[copy] Copiado al portapapeles.")
+			end
+			return
+		end
+	end
+	if type(toclipboard) == "function" then
+		local ok = pcall(toclipboard, txt)
+		if ok then
+			if Log then
+				Log("[copy] Copiado al portapapeles.")
+			end
+			return
+		end
+	end
+	if Log then
+		Log("[copy] Sin portapapeles. Texto:")
+		for linea in string.gmatch(txt, "[^\n]+") do
+			Log("  " .. linea)
+		end
+	else
+		warn("[SPY] Sin portapapeles y sin panel para mostrar el texto.")
+	end
+end
+
+-- ============================================================
+-- Panel custom: arrastrable, minimizable, pestanas Remotes/Consola
+-- ============================================================
+
+local Panel = nil        -- ScreenGui
+local Marco = nil        -- Frame principal
+local Barra = nil        -- barra de titulo (drag + botones)
+local ScrollRemotes = nil
+local ScrollConsola = nil
+local BotonRemotes = nil
+local BotonConsola = nil
+local TituloBar = nil
+local FilaRefs = {}
+local BotonMinUI = nil
+local ConsolaBuffer = {}
+local PaginaActual = "remotes"
+local Minimizado = false
+
+local function GetPanelParent()
+	if type(gethui) == "function" then
+		local ok, r = pcall(gethui)
+		if ok and r then
+			return r
+		end
+	end
+	local ok, cg = pcall(function()
+		return game:GetService("CoreGui")
+	end)
+	if ok and cg then
+		return cg
+	end
+	return LocalPlayer:FindFirstChild("PlayerGui")
+end
+
+local function ViewportSize()
+	local ok, vs = pcall(function()
+		local cam = workspace.CurrentCamera
+		return cam and cam.ViewportSize or Vector2.new(1200, 800)
+	end)
+	if ok and vs then
+		return vs
+	end
+	return Vector2.new(1200, 800)
+end
+
+-- Fila generica (TextButton con click = copiar).
+local function NuevaFila(parent, texto, orden, alCopiar)
+	local ok = pcall(function()
+		local fila = Instance.new("TextButton")
+		fila.Size = UDim2.new(1, -4, 0, 20)
+		fila.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
+		fila.BorderSizePixel = 0
+		fila.Font = Enum.Font.Code
+		fila.TextSize = 13
+		fila.TextColor3 = Color3.fromRGB(230, 230, 230)
+		fila.TextXAlignment = Enum.TextXAlignment.Left
+		fila.TextTruncate = Enum.TextTruncate.AtEnd
+		fila.LayoutOrder = orden
+		fila.Text = "  " .. texto
+		fila.Parent = parent
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, 4)
+		c.Parent = fila
+		if alCopiar then
+			fila.MouseButton1Click:Connect(function()
+				CopiarTexto(alCopiar)
+			end)
+		end
+	end)
+	return ok
+end
+
+local function HacerDraggable(barra, marco)
+	local arrastrando = false
+	local inicioRaton = Vector2.zero
+	local inicioPos = Vector2.zero
+	barra.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			arrastrando = true
+			inicioRaton = Vector2.new(input.Position.X, input.Position.Y)
+			inicioPos = marco.AbsolutePosition
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if not arrastrando then
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+			local vs = ViewportSize()
+			local dx = input.Position.X - inicioRaton.X
+			local dy = input.Position.Y - inicioRaton.Y
+			local nx = math.clamp(inicioPos.X + dx, 0, math.max(vs.X - marco.AbsoluteSize.X, 0))
+			local ny = math.clamp(inicioPos.Y + dy, 0, math.max(vs.Y - ALTO_TITULO, 0))
+			marco.Position = UDim2.fromOffset(nx, ny)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			arrastrando = false
+		end
+	end)
+end
+
+local function LogMulti(texto)
+	for linea in string.gmatch(tostring(texto), "[^\n]+") do
+		Log(linea)
+	end
+end
+
+local function CrearPanel()
+	if Panel then
+		return Panel
+	end
+	local ok, err = pcall(function()
+		local sg = Instance.new("ScreenGui")
+		sg.Name = "SIMPLESPY_PANEL"
+		sg.ResetOnSpawn = false
+		sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		sg.Parent = GetPanelParent()
+
+		local vs = ViewportSize()
+		local x0 = math.clamp(vs.X - ANCHO - 16, 8, math.max(vs.X - ANCHO, 8))
+		local marco = Instance.new("Frame")
+		marco.Size = UDim2.fromOffset(ANCHO, ALTO)
+		marco.Position = UDim2.fromOffset(x0, 80)
+		marco.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
+		marco.BackgroundTransparency = 0.08
+		marco.BorderSizePixel = 0
+		marco.Parent = sg
+		local cornerM = Instance.new("UICorner")
+		cornerM.CornerRadius = UDim.new(0, 8)
+		cornerM.Parent = marco
+
+		-- Barra de titulo: drag + pestanas + minimizar + ocultar.
+		local barra = Instance.new("Frame")
+		barra.Size = UDim2.new(1, 0, 0, ALTO_TITULO)
+		barra.BackgroundColor3 = Color3.fromRGB(24, 24, 32)
+		barra.BorderSizePixel = 0
+		barra.Parent = marco
+		local cornerB = Instance.new("UICorner")
+		cornerB.CornerRadius = UDim.new(0, 8)
+		cornerB.Parent = barra
+
+		local titulo = Instance.new("TextLabel")
+		titulo.Size = UDim2.new(0, 96, 1, 0)
+		titulo.Position = UDim2.new(0, 10, 0, 0)
+		titulo.BackgroundTransparency = 1
+		titulo.Font = Enum.Font.GothamBold
+		titulo.TextSize = 14
+		titulo.TextColor3 = Color3.fromRGB(120, 200, 255)
+		titulo.TextXAlignment = Enum.TextXAlignment.Left
+		titulo.Text = "SimpleSpy"
+		titulo.Parent = barra
+
+		local function BotonTab(nombre, x)
+			local b = Instance.new("TextButton")
+			b.Size = UDim2.new(0, 84, 0, 22)
+			b.Position = UDim2.new(0, x, 0, 4)
+			b.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+			b.BorderSizePixel = 0
+			b.Font = Enum.Font.GothamSemibold
+			b.TextSize = 13
+			b.TextColor3 = Color3.fromRGB(220, 220, 220)
+			b.Text = nombre
+			b.Parent = barra
+			local c = Instance.new("UICorner")
+			c.CornerRadius = UDim.new(0, 6)
+			c.Parent = b
+			return b
+		end
+		local botonRemotes = BotonTab("Remotes", 112)
+		local botonConsola = BotonTab("Consola", 204)
+
+		local botonMin = Instance.new("TextButton")
+		BotonMinUI = botonMin
+		botonMin.AnchorPoint = Vector2.new(1, 0)
+		botonMin.Position = UDim2.new(1, -34, 0, 4)
+		botonMin.Size = UDim2.new(0, 26, 0, 22)
+		botonMin.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+		botonMin.BorderSizePixel = 0
+		botonMin.Font = Enum.Font.GothamBold
+		botonMin.TextSize = 16
+		botonMin.TextColor3 = Color3.fromRGB(220, 220, 220)
+		botonMin.Text = "–"
+		botonMin.Parent = barra
+		local cMin = Instance.new("UICorner")
+		cMin.CornerRadius = UDim.new(0, 6)
+		cMin.Parent = botonMin
+
+		local botonHide = Instance.new("TextButton")
+		botonHide.AnchorPoint = Vector2.new(1, 0)
+		botonHide.Position = UDim2.new(1, -4, 0, 4)
+		botonHide.Size = UDim2.new(0, 26, 0, 22)
+		botonHide.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+		botonHide.BorderSizePixel = 0
+		botonHide.Font = Enum.Font.GothamBold
+		botonHide.TextSize = 13
+		botonHide.TextColor3 = Color3.fromRGB(220, 220, 220)
+		botonHide.Text = "X"
+		botonHide.Parent = barra
+		local cHide = Instance.new("UICorner")
+		cHide.CornerRadius = UDim.new(0, 6)
+		cHide.Parent = botonHide
+
+		-- Contenido con dos paginas.
+		local contenido = Instance.new("Frame")
+		contenido.Name = "Contenido"
+		contenido.Position = UDim2.new(0, 8, 0, ALTO_TITULO + 4)
+		contenido.Size = UDim2.new(1, -16, 1, -(ALTO_TITULO + 12))
+		contenido.BackgroundTransparency = 1
+		contenido.Parent = marco
+
+		local scrollRemotes = Instance.new("ScrollingFrame")
+		scrollRemotes.Size = UDim2.new(1, 0, 1, 0)
+		scrollRemotes.BackgroundTransparency = 1
+		scrollRemotes.BorderSizePixel = 0
+		scrollRemotes.ScrollBarThickness = 6
+		scrollRemotes.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		scrollRemotes.CanvasSize = UDim2.new(0, 0, 0, 0)
+		scrollRemotes.Parent = contenido
+		local layoutR = Instance.new("UIListLayout")
+		layoutR.SortOrder = Enum.SortOrder.LayoutOrder
+		layoutR.Padding = UDim.new(0, 2)
+		layoutR.Parent = scrollRemotes
+
+		local scrollConsola = Instance.new("ScrollingFrame")
+		scrollConsola.Size = UDim2.new(1, 0, 1, 0)
+		scrollConsola.BackgroundTransparency = 1
+		scrollConsola.BorderSizePixel = 0
+		scrollConsola.ScrollBarThickness = 6
+		scrollConsola.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		scrollConsola.CanvasSize = UDim2.new(0, 0, 0, 0)
+		scrollConsola.Visible = false
+		scrollConsola.Parent = contenido
+		local layoutC = Instance.new("UIListLayout")
+		layoutC.SortOrder = Enum.SortOrder.LayoutOrder
+		layoutC.Padding = UDim.new(0, 2)
+		layoutC.Parent = scrollConsola
+
+		-- Pestañas.
+		local function IrA(pagina)
+			PaginaActual = pagina
+			scrollRemotes.Visible = pagina == "remotes"
+			scrollConsola.Visible = pagina == "consola"
+			botonRemotes.BackgroundColor3 = pagina == "remotes" and Color3.fromRGB(40, 90, 160) or Color3.fromRGB(45, 45, 58)
+			botonConsola.BackgroundColor3 = pagina == "consola" and Color3.fromRGB(40, 90, 160) or Color3.fromRGB(45, 45, 58)
+		end
+		botonRemotes.MouseButton1Click:Connect(function()
+			IrA("remotes")
+		end)
+		botonConsola.MouseButton1Click:Connect(function()
+			IrA("consola")
+		end)
+
+		-- Minimizar.
+		botonMin.MouseButton1Click:Connect(function()
+			Minimizado = not Minimizado
+			contenido.Visible = not Minimizado
+			marco.Size = Minimizado and UDim2.fromOffset(ANCHO, ALTO_TITULO) or UDim2.fromOffset(ANCHO, ALTO)
+			botonMin.Text = Minimizado and "+" or "–"
+		end)
+
+		-- Ocultar (se recupera con "Mostrar panel" en Rayfield).
+		botonHide.MouseButton1Click:Connect(function()
+			marco.Visible = false
+		end)
+
+		HacerDraggable(barra, marco)
+
+		Panel = sg
+		Marco = marco
+		Barra = barra
+		TituloBar = titulo
+		ScrollRemotes = scrollRemotes
+		ScrollConsola = scrollConsola
+		BotonRemotes = botonRemotes
+		BotonConsola = botonConsola
+
+		-- Reproduce el buffer acumulado antes de que el panel existiera.
+		for i, linea in ipairs(ConsolaBuffer) do
+			NuevaFila(scrollConsola, linea, i, linea)
+		end
+	end)
+	if not ok then
+		warn("[SPY] Panel fallo: " .. tostring(err))
+		return nil
+	end
+	return Panel
+end
+
+-- Log: TODO el output del script va aqui (nada de print a F9).
+Log = function(linea)
+	linea = tostring(linea)
+	if not Panel then
+		-- Sin panel no hay donde mostrar: unico caso con salida externa.
+		print("[SPY] " .. linea)
+		return
+	end
+	table.insert(ConsolaBuffer, linea)
+	while #ConsolaBuffer > MAX_CONSOLA do
+		table.remove(ConsolaBuffer, 1)
+	end
+	if not ScrollConsola then
+		return
+	end
+	NuevaFila(ScrollConsola, linea, #ConsolaBuffer, linea)
+	-- cap de filas + auto-scroll al final:
+	pcall(function()
+		local cuenta = 0
+		local ultima
+		for _, h in ipairs(ScrollConsola:GetChildren()) do
+			if h:IsA("TextButton") then
+				cuenta = cuenta + 1
+				ultima = h
+			end
+		end
+		if cuenta > MAX_CONSOLA then
+			-- destruye la mas vieja (menor LayoutOrder)
+			local vieja, ordenViejo
+			for _, h in ipairs(ScrollConsola:GetChildren()) do
+				if h:IsA("TextButton") and (not ordenViejo or h.LayoutOrder < ordenViejo) then
+					vieja = h
+					ordenViejo = h.LayoutOrder
+				end
+			end
+			if vieja then
+				vieja:Destroy()
+			end
+		end
+		task.defer(function()
+			if ScrollConsola then
+				ScrollConsola.CanvasPosition = Vector2.new(0, 999999)
+			end
+		end)
+	end)
+end
+
+local function LogMultiWrap(texto)
+	LogMulti(texto)
+end
+
+-- El panel se crea ANTES de cargar Rayfield: asi ningun mensaje (incluso un
+-- fallo de Rayfield) se va a la consola de Roblox.
+CrearPanel()
+
+-- ============================================================
+-- Rayfield Gen2 + Notify
 -- ============================================================
 
 local Rayfield
@@ -110,7 +500,7 @@ do
 		return loadstring(game:HttpGet("https://sirius.menu/gen2"))()
 	end)
 	if not ok or not result then
-		warn("[SPY] No se pudo cargar Rayfield Gen2: " .. tostring(result))
+		Log("[error] No se pudo cargar Rayfield Gen2: " .. tostring(result))
 		return
 	end
 	Rayfield = result
@@ -141,152 +531,9 @@ do
 		})
 	end)
 	if not ok or not Window then
-		warn("[SPY] CreateWindow fallo: " .. tostring(err))
+		Log("[error] CreateWindow fallo: " .. tostring(err))
 		getgenv().SIMPLESPY_LOADED = nil
 		return
-	end
-end
-
--- ============================================================
--- Panel GUI de eventos (instancias estandar de Roblox)
--- ============================================================
-
-local Panel = nil
-local PanelScroll = nil
-local PanelTitulo = nil
-local FilaRefs = {}
-
-local function GetPanelParent()
-	if type(gethui) == "function" then
-		local ok, r = pcall(gethui)
-		if ok and r then
-			return r
-		end
-	end
-	local ok, cg = pcall(function()
-		return game:GetService("CoreGui")
-	end)
-	if ok and cg then
-		return cg
-	end
-	return LocalPlayer:FindFirstChild("PlayerGui")
-end
-
-local function CopiarTexto(txt)
-	if type(setclipboard) == "function" then
-		local ok = pcall(setclipboard, txt)
-		if ok then
-			Notify("SimpleSpy", "Copiado al portapapeles", 3)
-			return
-		end
-	end
-	if type(toclipboard) == "function" then
-		local ok = pcall(toclipboard, txt)
-		if ok then
-			Notify("SimpleSpy", "Copiado al portapapeles", 3)
-			return
-		end
-	end
-	print("[SPY] (sin portapapeles) texto:\n" .. txt)
-	Notify("SimpleSpy", "Sin setclipboard: texto en consola (F9)", 5)
-end
-
-local function CrearPanel()
-	if Panel then
-		return Panel
-	end
-	local ok, err = pcall(function()
-		local sg = Instance.new("ScreenGui")
-		sg.Name = "SIMPLESPY_PANEL"
-		sg.ResetOnSpawn = false
-		sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-		sg.Parent = GetPanelParent()
-
-		local frame = Instance.new("Frame")
-		frame.AnchorPoint = Vector2.new(1, 0)
-		frame.Position = UDim2.new(1, -10, 0, 80)
-		frame.Size = UDim2.new(0, 470, 0, 330)
-		frame.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
-		frame.BackgroundTransparency = 0.12
-		frame.BorderSizePixel = 0
-		frame.Parent = sg
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 8)
-		corner.Parent = frame
-
-		local titulo = Instance.new("TextLabel")
-		titulo.Size = UDim2.new(1, -12, 0, 24)
-		titulo.Position = UDim2.new(0, 12, 0, 5)
-		titulo.BackgroundTransparency = 1
-		titulo.Font = Enum.Font.GothamBold
-		titulo.TextSize = 14
-		titulo.TextColor3 = Color3.fromRGB(120, 200, 255)
-		titulo.TextXAlignment = Enum.TextXAlignment.Left
-		titulo.Text = "SimpleSpy - eventos (click = copiar)"
-		titulo.Parent = frame
-
-		local scroll = Instance.new("ScrollingFrame")
-		scroll.Position = UDim2.new(0, 8, 0, 32)
-		scroll.Size = UDim2.new(1, -16, 1, -40)
-		scroll.BackgroundTransparency = 1
-		scroll.BorderSizePixel = 0
-		scroll.ScrollBarThickness = 6
-		scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-		scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-		scroll.Parent = frame
-
-		local layout = Instance.new("UIListLayout")
-		layout.SortOrder = Enum.SortOrder.LayoutOrder
-		layout.Padding = UDim.new(0, 2)
-		layout.Parent = scroll
-
-		Panel = sg
-		PanelScroll = scroll
-		PanelTitulo = titulo
-	end)
-	if not ok then
-		warn("[SPY] Panel fallo: " .. tostring(err))
-		return nil
-	end
-	return Panel
-end
-
-local function AgregarFila(ev)
-	if not Panel or not PanelScroll then
-		return
-	end
-	local ok = pcall(function()
-		local fila = Instance.new("TextButton")
-		fila.Size = UDim2.new(1, -4, 0, 20)
-		fila.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
-		fila.BorderSizePixel = 0
-		fila.Font = Enum.Font.Code
-		fila.TextSize = 13
-		fila.TextColor3 = Color3.fromRGB(230, 230, 230)
-		fila.TextXAlignment = Enum.TextXAlignment.Left
-		fila.TextTruncate = Enum.TextTruncate.AtEnd
-		fila.LayoutOrder = -EventosLog
-		fila.Text = "  " .. ev.linea
-		fila.Parent = PanelScroll
-		local c = Instance.new("UICorner")
-		c.CornerRadius = UDim.new(0, 4)
-		c.Parent = fila
-		fila.MouseButton1Click:Connect(function()
-			CopiarTexto(ev.linea)
-		end)
-		table.insert(FilaRefs, fila)
-		while #FilaRefs > MAX_EVENTOS do
-			local vieja = table.remove(FilaRefs, 1)
-			pcall(function()
-				vieja:Destroy()
-			end)
-		end
-		if PanelTitulo then
-			PanelTitulo.Text = "SimpleSpy - " .. EventosLog .. " eventos (click = copiar)"
-		end
-	end)
-	if not ok then
-		warn("[SPY] Fila fallo.")
 	end
 end
 
@@ -385,7 +632,7 @@ local function ScriptDeEvento(ev)
 end
 
 -- ============================================================
--- Registro de eventos (filtro + excluidos + cap + panel)
+-- Registro de eventos (filtro + excluidos + cap + panel + consola)
 -- ============================================================
 
 local function Emitir(linea, paraFiltro, ev)
@@ -401,8 +648,47 @@ local function Emitir(linea, paraFiltro, ev)
 	while #Eventos > MAX_EVENTOS do
 		table.remove(Eventos, 1)
 	end
-	print("[SPY] " .. linea)
-	AgregarFila(ev)
+	Log("[spy] " .. linea)
+	if Panel and ScrollRemotes then
+		local ok = pcall(function()
+			local fila = Instance.new("TextButton")
+			fila.Size = UDim2.new(1, -4, 0, 20)
+			fila.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
+			fila.BorderSizePixel = 0
+			fila.Font = Enum.Font.Code
+			fila.TextSize = 13
+			fila.TextColor3 = Color3.fromRGB(230, 230, 230)
+			fila.TextXAlignment = Enum.TextXAlignment.Left
+			fila.TextTruncate = Enum.TextTruncate.AtEnd
+			fila.LayoutOrder = -EventosLog
+			fila.Text = "  " .. ev.linea
+			fila.Parent = ScrollRemotes
+			local c = Instance.new("UICorner")
+			c.CornerRadius = UDim.new(0, 4)
+			c.Parent = fila
+			fila.MouseButton1Click:Connect(function()
+				CopiarTexto(ev.linea)
+			end)
+			table.insert(FilaRefs, fila)
+			while #FilaRefs > MAX_EVENTOS do
+				local vieja = table.remove(FilaRefs, 1)
+				pcall(function()
+					vieja:Destroy()
+				end)
+			end
+			if TituloBar then
+				TituloBar.Text = "SimpleSpy · " .. EventosLog .. " eventos"
+			end
+			task.defer(function()
+				if ScrollRemotes then
+					ScrollRemotes.CanvasPosition = Vector2.new(0, 0)
+				end
+			end)
+		end)
+		if not ok then
+			Log("[error] Fila de remotes fallo.")
+		end
+	end
 end
 
 local function Registrar(metodo, rem, pack)
@@ -464,23 +750,24 @@ local function BuscarInstancias()
 		end
 	end)
 	if not ok then
-		Notify("SimpleSpy", "Error al escanear instancias (consola).", 6)
+		Log("[error] Al escanear instancias.")
+		Notify("SimpleSpy", "Error al escanear instancias.", 6)
 		return
 	end
 	BusqInstancias = #hits
-	print("[SPY] Instancias con '" .. Palabra .. "': " .. #hits)
-	local tope = math.min(#hits, 60)
+	Log("== Instancias con '" .. Palabra .. "': " .. #hits .. " ==")
+	local tope = math.min(#hits, 80)
 	for i = 1, tope do
 		local d = hits[i]
 		local okF, ruta = pcall(function()
 			return d:GetFullName()
 		end)
-		print("  " .. (okF and ruta or tostring(d)) .. "  [" .. d.ClassName .. "]")
+		Log("  " .. (okF and ruta or tostring(d)) .. "  [" .. d.ClassName .. "]")
 	end
 	if #hits > tope then
-		print("  ... +" .. (#hits - tope) .. " mas")
+		Log("  ... +" .. (#hits - tope) .. " mas")
 	end
-	Notify("SimpleSpy", "Instancias: " .. #hits .. " (detalle en consola F9)", 6)
+	Notify("SimpleSpy", "Instancias: " .. #hits .. " (en Consola)", 6)
 end
 
 -- ============================================================
@@ -499,7 +786,8 @@ local function BuscarTablas()
 	local low = string.lower(Palabra)
 	local ok, lista = pcall(getgc, true)
 	if not ok or type(lista) ~= "table" then
-		Notify("SimpleSpy", "getgc fallo (consola).", 6)
+		Log("[error] getgc fallo.")
+		Notify("SimpleSpy", "getgc fallo.", 6)
 		return
 	end
 	local n = 0
@@ -526,14 +814,14 @@ local function BuscarTablas()
 				n = n + 1
 				if impresos < 40 then
 					impresos = impresos + 1
-					print("[SPY] tabla " .. tostring(v) .. " :: " .. table.concat(claves, ", "))
+					Log("tabla " .. tostring(v) .. " :: " .. table.concat(claves, ", "))
 				end
 			end
 		end
 	end
 	BusqTablas = n
-	print("[SPY] Tablas con claves '" .. Palabra .. "': " .. n .. (n > impresos and (" (impresas " .. impresos .. ")") or ""))
-	Notify("SimpleSpy", "Tablas GC: " .. n .. " (detalle en consola F9)", 6)
+	Log("== Tablas con claves '" .. Palabra .. "': " .. n .. (n > impresos and (" (impresas " .. impresos .. ")") or "") .. " ==")
+	Notify("SimpleSpy", "Tablas GC: " .. n .. " (en Consola)", 6)
 end
 
 -- ============================================================
@@ -553,26 +841,27 @@ end
 local function ListarRemotes()
 	local rutas = { ReplicatedStorage, Workspace }
 	local n = 0
-	print("[SPY] == Remotes (ReplicatedStorage + Workspace) ==")
+	Log("== Remotes (ReplicatedStorage + Workspace) ==")
 	local ok = pcall(function()
 		for _, cont in ipairs(rutas) do
 			for _, d in ipairs(cont:GetDescendants()) do
 				if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
 					n = n + 1
-					if n <= 80 then
-						print("  " .. d.ClassName .. " " .. d:GetFullName() .. marcarRemote(d.Name))
+					if n <= 100 then
+						Log("  " .. d.ClassName .. " " .. d:GetFullName() .. marcarRemote(d.Name))
 					end
 				end
 			end
 		end
 	end)
 	if not ok then
-		Notify("SimpleSpy", "Error al listar remotes (consola).", 6)
+		Log("[error] Al listar remotes.")
+		Notify("SimpleSpy", "Error al listar remotes.", 6)
 		return
 	end
 	RemotesListados = n
-	print("[SPY] Total remotes: " .. n .. (n > 80 and " (impresos 80)" or ""))
-	Notify("SimpleSpy", "Remotes: " .. n .. " (detalle en consola F9)", 6)
+	Log("== Total remotes: " .. n .. (n > 100 and " (impresos 100)" or "") .. " ==")
+	Notify("SimpleSpy", "Remotes: " .. n .. " (en Consola)", 6)
 end
 
 local function ConectarTodos()
@@ -612,8 +901,6 @@ local function ConectarTodos()
 	return n
 end
 
--- Hook cliente->servidor: solo si el executor lo permite.
--- InvokeServer devuelve resultados capturados en el log.
 local function instalarHook()
 	if hookInstalado then
 		return true
@@ -650,15 +937,14 @@ local function ToggleEspia(estado)
 	if estado then
 		Espia = true
 		EspiaLoop = true
-		CrearPanel()
-		if Panel then
-			Panel.Enabled = true
+		if Marco then
+			Marco.Visible = true
 		end
 		local n = ConectarTodos()
 		local completo = instalarHook()
 		local modo = completo and "completo (OnClientEvent + FireServer + resultados Invoke)" or "parcial (solo OnClientEvent: sin hookmetamethod)"
-		Notify("SimpleSpy", "Espia activo: " .. modo .. " | remotes: " .. n, 8)
-		print("[SPY] Espia activo. " .. modo .. " | filtro='" .. Palabra .. "' (vacio = todo)")
+		Log("[spy] Espia activo. " .. modo .. " | remotes: " .. n .. " | filtro='" .. Palabra .. "'")
+		Notify("SimpleSpy", "Espia activo: " .. modo, 8)
 		task.spawn(function()
 			while EspiaLoop do
 				ConectarTodos()
@@ -675,16 +961,13 @@ local function ToggleEspia(estado)
 		end
 		table.clear(conexiones)
 		table.clear(conectados)
-		if Panel then
-			Panel.Enabled = false
-		end
+		Log("[spy] Espia apagado. Eventos: " .. EventosLog)
 		Notify("SimpleSpy", "Espia apagado. Eventos: " .. EventosLog, 6)
-		print("[SPY] Espia apagado. Eventos: " .. EventosLog)
 	end
 end
 
 -- ============================================================
--- 4) Acciones sobre el ultimo evento: repetir / R2S / excluir
+-- 4) Acciones sobre el ultimo evento
 -- ============================================================
 
 local function UltimoEvento()
@@ -703,6 +986,7 @@ local function RepetirUltimo()
 	end
 	local inst = ResolverRuta(ev.path)
 	if not inst then
+		Log("[error] Ruta no encontrada: " .. ev.path)
 		Notify("SimpleSpy", "Ruta no encontrada: " .. ev.path, 6)
 		return
 	end
@@ -710,11 +994,13 @@ local function RepetirUltimo()
 		return inst[ev.metodo](inst, table.unpack(ev.pack, 1, ev.pack.n))
 	end)
 	if ok then
-		Notify("SimpleSpy", "Repetido: " .. ev.metodo .. " " .. ev.path, 5)
+		Log("[spy] Repetido: " .. ev.metodo .. " " .. ev.path)
 		if ev.metodo == "InvokeServer" then
-			print("[SPY] InvokeServer resultados: " .. fmtPack(table.pack(res)))
+			Log("[spy] InvokeServer resultados: " .. fmtPack(table.pack(res)))
 		end
+		Notify("SimpleSpy", "Repetido: " .. ev.metodo, 5)
 	else
+		Log("[error] Repetir fallo: " .. tostring(res))
 		Notify("SimpleSpy", "Error al repetir: " .. tostring(res):sub(1, 90), 6)
 	end
 end
@@ -730,7 +1016,8 @@ local function CopiarUltimoScript()
 		return
 	end
 	local src = ScriptDeEvento(ev)
-	print("[SPY] R2S:\n" .. src)
+	Log("== R2S ==")
+	LogMultiWrap(src)
 	CopiarTexto(src)
 end
 
@@ -745,7 +1032,8 @@ local function ExcluirUltimo()
 	for _ in pairs(Excluidos) do
 		n = n + 1
 	end
-	Notify("SimpleSpy", "Excluido: " .. ev.path .. " (" .. n .. " en total)", 6)
+	Log("[spy] Excluido: " .. ev.path .. " (" .. n .. " en total)")
+	Notify("SimpleSpy", "Excluido: " .. ev.path, 6)
 end
 
 local function GuardarLog()
@@ -760,8 +1048,10 @@ local function GuardarLog()
 	pcall(makefolder, "SimpleSpy")
 	local ok = pcall(writefile, "SimpleSpy/log.txt", table.concat(lineas, "\n"))
 	if ok then
-		Notify("SimpleSpy", "Guardado SimpleSpy/log.txt (" .. #Eventos .. " eventos)", 6)
+		Log("[spy] Guardado SimpleSpy/log.txt (" .. #Eventos .. " eventos)")
+		Notify("SimpleSpy", "Guardado SimpleSpy/log.txt", 6)
 	else
+		Log("[error] Al escribir log.txt")
 		Notify("SimpleSpy", "Error al escribir log.txt", 6)
 	end
 end
@@ -797,10 +1087,12 @@ local function Descompilar()
 		end
 	end)
 	if not okScan then
-		Notify("SimpleSpy", "Error al escanear scripts (consola).", 6)
+		Log("[error] Al escanear scripts.")
+		Notify("SimpleSpy", "Error al escanear scripts.", 6)
 		return
 	end
 	if #encontrados == 0 then
+		Log("== 0 scripts con '" .. Palabra .. "' ==")
 		Notify("SimpleSpy", "0 scripts con '" .. Palabra .. "'.", 6)
 		return
 	end
@@ -810,25 +1102,31 @@ local function Descompilar()
 	end
 	local okCount = 0
 	local failCount = 0
-	local tope = math.min(#encontrados, 10)
+	local tope = math.min(#encontrados, 8)
 	for i = 1, tope do
 		local d = encontrados[i]
 		local okD, src = pcall(decompile, d)
 		if okD and type(src) == "string" then
 			okCount = okCount + 1
 			local ruta = d:GetFullName()
-			print("[SPY] ===== " .. ruta .. " (" .. #src .. " chars) =====")
-			if #src > 6000 then
-				print(src:sub(1, 6000))
-				print("[SPY] ... [+truncado en consola" .. (guardar and ", completo en archivo" or "") .. "]")
-			else
-				print(src)
+			Log("===== " .. ruta .. " (" .. #src .. " chars) =====")
+			-- Loguea hasta 150 lineas por script en la consola propia.
+			local cont = 0
+			for linea in string.gmatch(src, "[^\n]+") do
+				cont = cont + 1
+				if cont > 150 then
+					break
+				end
+				Log("  " .. linea)
+			end
+			if #src > 0 and cont >= 150 then
+				Log("  ... [+truncado en Consola" .. (guardar and ", completo en SimpleSpy/" or "") .. "]")
 			end
 			if guardar then
 				local nombre = (ruta:gsub("[^%w_%-]", "_")) .. ".lua"
 				local okW = pcall(writefile, "SimpleSpy/" .. nombre, src)
 				if okW then
-					print("[SPY] guardado: SimpleSpy/" .. nombre)
+					Log("  guardado: SimpleSpy/" .. nombre)
 				end
 			end
 		else
@@ -841,10 +1139,10 @@ local function Descompilar()
 		okCount,
 		tope,
 		failCount > 0 and (" | fallos " .. failCount) or "",
-		guardar and " | en SimpleSpy/" or " | en consola",
-		#encontrados > tope and (" | +" .. (#encontrados - tope) .. " mas (sube el tope o maspecifico)") or ""
+		guardar and " | en SimpleSpy/" or " | en Consola",
+		#encontrados > tope and (" | +" .. (#encontrados - tope) .. " mas") or ""
 	)
-	print("[SPY] " .. msg)
+	Log("== " .. msg .. " ==")
 	Notify("SimpleSpy", msg, 8)
 end
 
@@ -866,8 +1164,23 @@ local function Estado()
 		RemotesListados,
 		Descompilados
 	)
+	Log("[estado] " .. msg)
 	Notify("SimpleSpy", msg, 9)
-	print("[SPY] Estado: " .. msg)
+end
+
+local function MostrarPanel()
+	if Marco then
+		Marco.Visible = true
+		Minimizado = false
+		local contenido = Marco:FindFirstChild("Contenido")
+		if contenido then
+			contenido.Visible = true
+		end
+		Marco.Size = UDim2.fromOffset(ANCHO, ALTO)
+		if BotonMinUI then
+			BotonMinUI.Text = "–"
+		end
+	end
 end
 
 local function Descargar()
@@ -877,19 +1190,24 @@ local function Descargar()
 			Panel:Destroy()
 		end)
 		Panel = nil
-		PanelScroll = nil
-		PanelTitulo = nil
+		Marco = nil
+		Barra = nil
+		ScrollRemotes = nil
+		ScrollConsola = nil
+		BotonRemotes = nil
+		BotonConsola = nil
+		BotonMinUI = nil
+		TituloBar = nil
 		FilaRefs = {}
 	end
 	getgenv().SIMPLESPY_LOADED = nil
 	pcall(function()
 		Window:Unload()
 	end)
-	print("[SPY] Descargado.")
 end
 
 -- ============================================================
--- GUI
+-- GUI Rayfield (controles) + arranque
 -- ============================================================
 
 local buildErrors = {}
@@ -897,7 +1215,7 @@ local function Try(label, fn)
 	local ok, err = pcall(fn)
 	if not ok then
 		table.insert(buildErrors, label .. ": " .. tostring(err))
-		warn("[SPY] " .. label .. " fallo: " .. tostring(err))
+		Log("[error] " .. label .. ": " .. tostring(err))
 	end
 end
 
@@ -916,7 +1234,7 @@ local buildOk, buildErr = xpcall(function()
 			flag = "SPY_Word",
 			callback = function(text)
 				Palabra = tostring(text or ""):match("^%s*(.-)%s*$") or ""
-				print("[SPY] Palabra clave = '" .. Palabra .. "'")
+				Log("[spy] Palabra clave = '" .. Palabra .. "'")
 			end,
 		})
 	end)
@@ -979,6 +1297,15 @@ local buildOk, buildErr = xpcall(function()
 			end,
 		})
 	end)
+	Try("Btn mostrar panel", function()
+		Tab:CreateButton({
+			name = "Mostrar panel",
+			description = "Vuelve a mostrar la ventana del spy (si la ocultaste con X)",
+			callback = function()
+				MostrarPanel()
+			end,
+		})
+	end)
 	Try("Btn repetir", function()
 		Tab:CreateButton({
 			name = "Repetir ultimo remote",
@@ -1018,7 +1345,7 @@ local buildOk, buildErr = xpcall(function()
 	Try("Btn estado", function()
 		Tab:CreateButton({
 			name = "Estado",
-			description = "Filtro, modo, contadores",
+			description = "Filtro, modo, contadores (en Consola)",
 			callback = function()
 				Estado()
 			end,
@@ -1027,7 +1354,7 @@ local buildOk, buildErr = xpcall(function()
 	Try("Btn descargar", function()
 		Tab:CreateButton({
 			name = "Descargar",
-			description = "Apaga el espia, borra el panel y cierra la interfaz",
+			description = "Apaga el espia, borra la panel y cierra la interfaz",
 			callback = function()
 				Descargar()
 			end,
@@ -1036,11 +1363,11 @@ local buildOk, buildErr = xpcall(function()
 end, debug.traceback)
 
 if not buildOk then
-	warn("[SPY] Construccion fallo: " .. tostring(buildErr))
+	Log("[error] Construccion fallo: " .. tostring(buildErr))
 end
 if #buildErrors > 0 then
-	warn("[SPY] Piezas con error: " .. table.concat(buildErrors, " | "))
+	Log("[error] Piezas con error: " .. table.concat(buildErrors, " | "))
 else
-	print("[SPY] SimpleSpy completo listo.")
-	print("[SPY] Flujo: palabra -> Buscar/Descompilar | toggle Espiar -> click en fila = copiar | R2S/Repetir sobre el ultimo.")
+	Log("SimpleSpy v2 listo. Pestañas arriba: Remotes (click = copiar) | Consola (todo el output).")
+	Log("Flujo: palabra -> Buscar/Descompilar | toggle Espiar -> R2S/Repetir sobre el ultimo.")
 end
