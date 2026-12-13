@@ -257,7 +257,10 @@ local function MostrarErrorCarga(msg)
 		sg.Name = "AdvancedSpyError"
 		sg.ResetOnSpawn = false
 		sg.DisplayOrder = 999999
-		sg.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+		-- FindFirstChild (sin yield): si PlayerGui no existe aun, va a CoreGui.
+		local lp = game:GetService("Players").LocalPlayer
+		local destino = (lp and lp:FindFirstChild("PlayerGui")) or nil
+		sg.Parent = destino or game:GetService("CoreGui")
 		local marco = Instance.new("Frame")
 		marco.Size = UDim2.fromOffset(460, 160)
 		marco.Position = UDim2.new(0.5, -230, 0.12, 0)
@@ -311,21 +314,42 @@ local function MostrarErrorCarga(msg)
 	end)
 end
 
--- Carga Rayfield Gen2 (unica dependencia). Si falla, aviso visible y aborta.
+-- Carga Rayfield Gen2 (unica dependencia). CON TIMEOUT: si sirius.menu se
+-- queda colgado (no responde), a los 8s aparece la caja visible en vez de
+-- esperar para siempre en silencio.
 local Rayfield
 do
-	local ok, result = pcall(function()
-		return loadstring(game:HttpGet("https://sirius.menu/gen2"))()
+	local resultado, fallo, listo = nil, nil, false
+	task.spawn(function()
+		local ok, val = pcall(function()
+			return loadstring(game:HttpGet("https://sirius.menu/gen2"))()
+		end)
+		if ok then
+			resultado = val
+		else
+			fallo = val
+		end
+		listo = true
 	end)
-	if not ok or not result then
-		local msg = "Rayfield Gen2 no cargo: " .. tostring(result)
-			.. "\n\nCausas posibles: tu executor no alcanza sirius.menu, o fallo la red."
-			.. "\nPulsa Reintentar; si sigue fallando, revisa tu conexion del executor."
+	local t0 = os.clock()
+	while not listo and (os.clock() - t0) < 8 do
+		task.wait(0.1)
+	end
+	if not listo then
+		local msg = "sirius.menu NO respondio en 8 segundos."
+			.. "\n\nSignifica que tu executor/red no alcanza sirius.menu (caido o bloqueado)."
+			.. "\nEspera unos minutos y pulsa Reintentar. Sin Rayfield no hay GUI: no es un fallo del spy."
 		Critico(msg)
 		MostrarErrorCarga(msg)
 		return
 	end
-	Rayfield = result
+	if not resultado then
+		local msg = "Rayfield Gen2 no cargo: " .. tostring(fallo)
+		Critico(msg)
+		MostrarErrorCarga(msg)
+		return
+	end
+	Rayfield = resultado
 end
 
 -- Notificacion dentro de la GUI (nunca a la consola de Roblox).
