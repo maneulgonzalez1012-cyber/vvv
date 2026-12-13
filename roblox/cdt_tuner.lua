@@ -449,43 +449,72 @@ local function ExplorarRemotes()
 		"speed", "torque", "engine", "brake", "turbo", "upgrade", "tune",
 		"stats", "control", "velocity", "jump", "race",
 	}
-	local function marcar(nombre)
+	-- Keywords de logica de carro/potencia para candidatos a modulo.
+	local kwMod = {
+		"stats", "chassis", "vehicle", "gear", "engine", "upgrade", "tune",
+		"brake", "turbo", "drive", "handling", "motor",
+	}
+	local function contiene(nombre, lista)
 		local low = string.lower(nombre)
-		for _, k in ipairs(kw) do
+		for _, k in ipairs(lista) do
 			if string.find(low, k, 1, true) then
-				return "   <-- coincide: " .. k
+				return k
 			end
 		end
+		return nil
+	end
+	local function marcar(nombre)
+		local k = contiene(nombre, kw)
+		if k then
+			return "   <-- coincide: " .. k
+		end
 		return ""
+	end
+	-- El juego esta reconstruido en roblox-ts: node_modules/@rbxts inundan todo.
+	local function esRuido(path)
+		return string.find(path, "node_modules", 1, true) ~= nil
+			or string.find(path, ".include.", 1, true) ~= nil
+			or string.find(path, "polyfill", 1, true) ~= nil
+			or string.find(path, "@rbxts", 1, true) ~= nil
 	end
 
 	-- 1) Carpeta Remotes (la documentada).
 	local remotes = rs:FindFirstChild("Remotes")
+	local nombresRemotes = {}
 	if remotes then
 		table.insert(lines, "== ReplicatedStorage.Remotes ==")
 		local n = 0
 		for _, c in ipairs(remotes:GetDescendants()) do
 			if c:IsA("RemoteEvent") or c:IsA("RemoteFunction") then
 				n = n + 1
+				table.insert(nombresRemotes, c.Name)
 				table.insert(lines, "  " .. c.ClassName .. " " .. c.Name .. marcar(c.Name))
 			end
 		end
 		if n == 0 then
 			table.insert(lines, "  (vacia)")
+			table.insert(nombresRemotes, "(vacia)")
 		end
 	else
 		table.insert(lines, "== ReplicatedStorage.Remotes: no existe en esta version ==")
+		table.insert(nombresRemotes, "(no existe)")
 	end
 
-	-- 2) Otros remotes fuera de esa carpeta.
+	-- 2) Otros remotes fuera de esa carpeta (aqui estarian Knit/tsluau si los hay).
 	table.insert(lines, "== Otros remotes en ReplicatedStorage ==")
 	local n2 = 0
+	local otrosMatch = {}
 	local ok2 = pcall(function()
 		for _, c in ipairs(rs:GetDescendants()) do
 			if (c:IsA("RemoteEvent") or c:IsA("RemoteFunction")) and (not remotes or not c:IsDescendantOf(remotes)) then
 				n2 = n2 + 1
+				local path = c:GetFullName():sub(#pref + 1)
+				local k = contiene(c.Name, kw)
+				if k then
+					table.insert(otrosMatch, path .. " [" .. k .. "]")
+				end
 				if n2 <= 40 then
-					table.insert(lines, "  " .. c.ClassName .. " " .. c:GetFullName():sub(#pref + 1) .. marcar(c.Name))
+					table.insert(lines, "  " .. c.ClassName .. " " .. path .. marcar(c.Name))
 				end
 			end
 		end
@@ -500,6 +529,8 @@ local function ExplorarRemotes()
 
 	-- 3) Remotes del carro (ChassisMain documentado) + atributos del carro.
 	local car = FindCarModel()
+	local carroRemotes = {}
+	local attrsTexto = "(sin carro)"
 	if car then
 		table.insert(lines, "== Remotes del carro: " .. car.Name .. " ==")
 		local n3 = 0
@@ -507,6 +538,7 @@ local function ExplorarRemotes()
 			for _, c in ipairs(car:GetDescendants()) do
 				if c:IsA("RemoteEvent") or c:IsA("RemoteFunction") then
 					n3 = n3 + 1
+					table.insert(carroRemotes, c.Name)
 					table.insert(lines, "  " .. c.ClassName .. " " .. c.Name .. marcar(c.Name))
 				end
 			end
@@ -523,40 +555,63 @@ local function ExplorarRemotes()
 		end
 		table.sort(partes)
 		if #partes > 0 then
+			attrsTexto = table.concat(partes, ", ")
 			table.insert(lines, "== Atributos del carro (mejoras visibles?) ==")
-			table.insert(lines, "  " .. table.concat(partes, ", "))
+			table.insert(lines, "  " .. attrsTexto)
 		else
 			table.insert(lines, "== Atributos del carro: ninguno ==")
+			attrsTexto = "(ninguno)"
 		end
 	else
 		table.insert(lines, "== Sin carro: subete/spawna para ver sus remotes ==")
 	end
 
-	-- 4) ModuleScripts compartidos: logica que el servidor podria leer.
+	-- 4) ModuleScripts: se filtra el ruido rbxts/node_modules y se listan
+	--    solo candidatos con keywords de carro/potencia.
 	table.insert(lines, "== ModuleScripts en ReplicatedStorage ==")
-	local n4 = 0
+	local n4, ruido4 = 0, 0
+	local candidatos = {}
 	local ok4 = pcall(function()
 		for _, c in ipairs(rs:GetDescendants()) do
 			if c:IsA("ModuleScript") then
 				n4 = n4 + 1
-				if n4 <= 30 then
-					table.insert(lines, "  " .. c:GetFullName():sub(#pref + 1))
+				local path = c:GetFullName():sub(#pref + 1)
+				if esRuido(path) then
+					ruido4 = ruido4 + 1
+				else
+					local k = contiene(path, kwMod)
+					if k and #candidatos < 25 then
+						table.insert(candidatos, path .. " [" .. k .. "]")
+					end
 				end
 			end
 		end
 	end)
 	if not ok4 then
 		table.insert(lines, "  (error)")
-	elseif n4 == 0 then
-		table.insert(lines, "  (ninguno)")
-	elseif n4 > 30 then
-		table.insert(lines, "  ... +" .. (n4 - 30) .. " mas")
+	else
+		table.insert(lines, "  total: " .. n4 .. " | ruido rbxts/node_modules: " .. ruido4 .. " | sin ruido: " .. (n4 - ruido4))
+		if #candidatos == 0 then
+			table.insert(lines, "  candidatos de carro/potencia: (ninguno)")
+		else
+			for _, p in ipairs(candidatos) do
+				table.insert(lines, "  " .. p)
+			end
+		end
 	end
 
 	table.insert(lines, "== Resumen ==")
 	table.insert(lines, "Documentado: Seat/Spawn (asiento/auto), Flip/Lights (chasis).")
 	table.insert(lines, "Potencia (torque/velocidad/freno/marchas): por StatsModule/GearSpeeds, no por remote.")
 	table.insert(lines, "Si aparece algun remote de mejora o control nuevo aqui, mandame esta salida.")
+
+	-- Bloque final compacto: es el que se debe capturar (la cola de la consola).
+	table.insert(lines, "== COPIA ESTA PARTE ==")
+	table.insert(lines, "Remotes folder: " .. table.concat(nombresRemotes, ", "))
+	table.insert(lines, "Otros remotes: " .. n2 .. " total | con keywords: " .. (#otrosMatch > 0 and table.concat(otrosMatch, " | ") or "ninguno"))
+	table.insert(lines, "Carro: " .. (car and car.Name or "no encontrado") .. " | remotes: " .. (#carroRemotes > 0 and table.concat(carroRemotes, ", ") or "ninguno"))
+	table.insert(lines, "Atributos: " .. attrsTexto)
+	table.insert(lines, "Modulos utiles: " .. (#candidatos > 0 and table.concat(candidatos, " | ") or "ninguno") .. " (de " .. math.max(n4 - ruido4, 0) .. " sin ruido)")
 
 	local texto = table.concat(lines, "\n")
 	print("[CDT REMOTES]\n" .. texto)
@@ -782,8 +837,8 @@ local buildOk, buildErr = xpcall(function()
 			name = "Explorar remotes",
 			description = "Lista remotes de ReplicatedStorage y del carro (Seat/Spawn/Flip/Lights...) en consola",
 			callback = function()
-				local texto = ExplorarRemotes()
-				Notify("CDT Tuner", "Remotes en consola (F9). " .. (texto:find("upgrade") and "Hay remotes de upgrade/tune!" or "Potencia no va por remote."), 8)
+				ExplorarRemotes()
+				Notify("CDT Tuner", "Consola F9: captura el bloque == COPIA ESTA PARTE ==", 8)
 			end,
 		})
 	end)
