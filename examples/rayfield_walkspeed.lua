@@ -1,36 +1,285 @@
--- Vanta — Rayfield Gen 2 GUI con WalkSpeed (Roblox / executor)
+-- Vanta — Rayfield Gen 2 GUI: WalkSpeed, JumpPower, ESP, Hitbox (Roblox / executor)
 --
 -- Loadstring (una línea):
 --   loadstring(game:HttpGet("https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/db48e9ad-vvv/examples/rayfield_walkspeed.lua"))()
 --
--- Rayfield Gen 2 se carga desde https://sirius.menu/gen2 (build stable oficial,
--- repo SiriusSoftwareLtd/rayfield-gen2). La API usada aquí fue verificada contra
--- example.client.luau y docs.sirius.menu/rayfield-gen2 (CreateWindow/CreateTab/
--- CreateSection/CreateSlider, configuration autoSave/autoLoad).
+-- Rayfield Gen 2: https://sirius.menu/gen2 (build stable oficial,
+-- repo SiriusSoftwareLtd/rayfield-gen2). API verificada contra
+-- example.client.luau y docs.sirius.menu/rayfield-gen2.
+--
+-- Alcance: solo Roblox estándar (Humanoid.WalkSpeed/JumpPower/UseJumpPower,
+-- Highlight, BillboardGui). Sin datos de juegos concretos. ESP e hitbox son
+-- solo cliente: no cambian el registro de hits del servidor.
 
 local Rayfield = loadstring(game:HttpGet("https://sirius.menu/gen2"))()
 
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 local LocalPlayer = Players.LocalPlayer
 
-local DEFAULT_WALKSPEED = 16
+-- ── Estado ────────────────────────────────────────────────
+local DEFAULT_WALKSPEED = 16 -- default del motor
+local DEFAULT_JUMPPOWER = 50 -- default del motor
+
 local CurrentWalkSpeed = DEFAULT_WALKSPEED
+local CurrentJumpPower = DEFAULT_JUMPPOWER
 
-local function GetHumanoid()
-	local Character = LocalPlayer.Character
-	if not Character then
-		return nil
+-- Armados solo cuando el valor elegido difiere del default: sin eso, fijar
+-- 16/50 pisaría juegos que usan su propio WalkSpeed o JumpHeight.
+local WalkArmed = CurrentWalkSpeed ~= DEFAULT_WALKSPEED
+local JumpArmed = CurrentJumpPower ~= DEFAULT_JUMPPOWER
+-- "Se forzó un valor no-default": da la señal de restaurar una sola vez
+-- cuando el usuario vuelve al default.
+local WalkWasArmed = false
+local JumpWasArmed = false
+
+local ESPEnabled = false
+local HitboxEnabled = false
+local CurrentHitboxSize = 10
+
+local ESP_HIGHLIGHT = "VantaESPHighlight"
+local ESP_BOARD = "VantaESPBoard"
+local HITBOX_PART = "VantaHitboxPart"
+
+-- Originales por Humanoid (weak keys: el humanoide destruido se recolecta).
+local MovementOriginals = setmetatable({}, { __mode = "k" })
+
+local RenderConn = nil
+
+-- ── Movimiento ────────────────────────────────────────────
+local function ApplyMovement(humanoid)
+	local original = MovementOriginals[humanoid]
+	if not original then
+		original = {
+			walk = humanoid.WalkSpeed,
+			useJumpPower = humanoid.UseJumpPower,
+			jumpPower = humanoid.JumpPower,
+		}
+		MovementOriginals[humanoid] = original
 	end
-	return Character:FindFirstChildOfClass("Humanoid")
+
+	if WalkArmed then
+		humanoid.WalkSpeed = CurrentWalkSpeed
+		WalkWasArmed = true
+	elseif WalkWasArmed then
+		-- vuelta al default: restaurar lo que el juego tenía, una sola vez
+		humanoid.WalkSpeed = original.walk
+		WalkWasArmed = false
+	end
+
+	if JumpArmed then
+		humanoid.UseJumpPower = true
+		humanoid.JumpPower = CurrentJumpPower
+		JumpWasArmed = true
+	elseif JumpWasArmed then
+		humanoid.UseJumpPower = original.useJumpPower
+		humanoid.JumpPower = original.jumpPower
+		JumpWasArmed = false
+	end
 end
 
-local function ApplyWalkSpeed()
-	local Humanoid = GetHumanoid()
-	if Humanoid then
-		Humanoid.WalkSpeed = CurrentWalkSpeed
+local function ApplyMovementToCurrent()
+	local character = LocalPlayer.Character
+	if not character then
+		return
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		ApplyMovement(humanoid)
 	end
 end
 
+-- ── ESP ───────────────────────────────────────────────────
+local function ESPColorFor(player)
+	local myTeam = LocalPlayer.Team
+	if myTeam and player.Team and player.Team == myTeam then
+		return Color3.fromRGB(80, 220, 90)
+	end
+	return Color3.fromRGB(255, 64, 64)
+end
+
+local function UpdateESPFor(player, character, camera)
+	local highlight = character:FindFirstChild(ESP_HIGHLIGHT)
+	if not highlight then
+		highlight = Instance.new("Highlight")
+		highlight.Name = ESP_HIGHLIGHT
+		highlight.FillTransparency = 0.55
+		highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		highlight.Parent = character
+	end
+
+	local board = character:FindFirstChild(ESP_BOARD)
+	if not board then
+		board = Instance.new("BillboardGui")
+		board.Name = ESP_BOARD
+		board.Size = UDim2.new(0, 160, 0, 30)
+		board.StudsOffset = Vector3.new(0, 2.4, 0)
+		board.AlwaysOnTop = true
+
+		local label = Instance.new("TextLabel")
+		label.Name = "Label"
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.GothamBold
+		label.TextScaled = true
+		label.TextStrokeTransparency = 0.4
+		label.Parent = board
+
+		board.Parent = character
+	end
+
+	local color = ESPColorFor(player)
+	highlight.FillColor = color
+	highlight.OutlineColor = color
+
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not (root and camera) then
+		return
+	end
+
+	-- self-heal: si el adornee (Head/HRP) murió, Roblox lo pone en nil
+	if not board.Adornee then
+		board.Adornee = character:FindFirstChild("Head") or root
+	end
+
+	local label = board:FindFirstChild("Label")
+	if not label then
+		return
+	end
+
+	local distance = (camera.CFrame.Position - root.Position).Magnitude
+	if distance ~= distance then
+		return -- NaN: raíz corrupta, no pintar
+	end
+	label.Text = string.format("%s [%d]", player.DisplayName, math.floor(distance + 0.5))
+	label.TextColor3 = color
+end
+
+local function ClearESP()
+	for _, player in ipairs(Players:GetPlayers()) do
+		local character = player.Character
+		if character then
+			local highlight = character:FindFirstChild(ESP_HIGHLIGHT)
+			if highlight then
+				highlight:Destroy()
+			end
+			local board = character:FindFirstChild(ESP_BOARD)
+			if board then
+				board:Destroy()
+			end
+		end
+	end
+end
+
+-- ── Hitbox ────────────────────────────────────────────────
+local function EnsureHitbox(character)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+
+	local size = CurrentHitboxSize
+	local part = character:FindFirstChild(HITBOX_PART)
+
+	if size <= 0 then
+		if part then
+			part:Destroy()
+		end
+		return
+	end
+
+	local wanted = Vector3.new(size, size, size)
+	if part then
+		if part.Size ~= wanted then
+			part.Size = wanted
+		end
+		return
+	end
+
+	-- Parte invisible massless: no cambia la física del personaje ni se
+	-- replica al servidor; solo la ven los raycasts de este cliente.
+	part = Instance.new("Part")
+	part.Name = HITBOX_PART
+	part.Size = wanted
+	part.Transparency = 1
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = true
+	part.Massless = true
+	part.CFrame = root.CFrame
+
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = root
+	weld.Part1 = part
+	weld.Parent = part
+
+	part.Parent = character
+end
+
+local function ClearHitboxes()
+	for _, player in ipairs(Players:GetPlayers()) do
+		local character = player.Character
+		local part = character and character:FindFirstChild(HITBOX_PART)
+		if part then
+			part:Destroy()
+		end
+	end
+end
+
+-- ── Bucle de render (auto-healing: cubre joins, respawns y rigs) ──
+local function RenderTick()
+	if HitboxEnabled then
+		for _, player in ipairs(Players:GetPlayers()) do
+			if player ~= LocalPlayer and player.Character then
+				EnsureHitbox(player.Character)
+			end
+		end
+	end
+
+	if ESPEnabled then
+		local camera = Workspace.CurrentCamera
+		if camera then
+			for _, player in ipairs(Players:GetPlayers()) do
+				if player ~= LocalPlayer and player.Character then
+					UpdateESPFor(player, player.Character, camera)
+				end
+			end
+		end
+	end
+end
+
+local function SyncRenderConn()
+	local needed = ESPEnabled or HitboxEnabled
+	if needed and not RenderConn then
+		RenderConn = RunService.RenderStepped:Connect(RenderTick)
+	elseif not needed and RenderConn then
+		RenderConn:Disconnect()
+		RenderConn = nil
+	end
+end
+
+-- ── Respawn del jugador local ─────────────────────────────
+LocalPlayer.CharacterAdded:Connect(function(character)
+	task.spawn(function()
+		local humanoid = character:WaitForChild("Humanoid", 10)
+		if humanoid then
+			ApplyMovement(humanoid)
+		end
+	end)
+end)
+
+task.spawn(function()
+	local character = LocalPlayer.Character
+	if character then
+		local humanoid = character:WaitForChild("Humanoid", 10)
+		if humanoid then
+			ApplyMovement(humanoid)
+		end
+	end
+end)
+
+-- ── UI ────────────────────────────────────────────────────
 local window = Rayfield:CreateWindow({
 	name = "Vanta",
 	subtitle = "Rayfield Gen 2",
@@ -38,17 +287,18 @@ local window = Rayfield:CreateWindow({
 	configuration = {
 		autoSave = true,
 		autoLoad = true,
-		fileName = "VantaWalkSpeed",
+		fileName = "Vanta",
 	},
 })
 
-local PlayerTab = window:CreateTab({ name = "Player" })
+-- Walk / Jump (juntos)
+local playerTab = window:CreateTab({ name = "Player" })
 
-PlayerTab:CreateSection({ name = "Movement" })
+playerTab:CreateSection({ name = "Movement" })
 
-PlayerTab:CreateSlider({
+playerTab:CreateSlider({
 	name = "WalkSpeed",
-	description = "Velocidad de movimiento del personaje.",
+	description = "Velocidad de movimiento. Volver a 16 restaura el valor original del juego.",
 	range = { 16, 250 },
 	increment = 1,
 	value = DEFAULT_WALKSPEED,
@@ -56,24 +306,72 @@ PlayerTab:CreateSlider({
 	flag = "WalkSpeed",
 	callback = function(Value)
 		CurrentWalkSpeed = Value
-		ApplyWalkSpeed()
+		WalkArmed = Value ~= DEFAULT_WALKSPEED
+		ApplyMovementToCurrent()
 	end,
 })
 
--- autoLoad aplica el valor guardado disparando el callback; sin config,
--- CurrentWalkSpeed sigue en el default y esto lo fija en el Humanoid actual.
-ApplyWalkSpeed()
+playerTab:CreateSlider({
+	name = "JumpPower",
+	description = "Potencia de salto (fuerza UseJumpPower). Volver a 50 restaura el valor original.",
+	range = { 0, 300 },
+	increment = 1,
+	value = DEFAULT_JUMPPOWER,
+	suffix = "Power",
+	flag = "JumpPower",
+	callback = function(Value)
+		CurrentJumpPower = Value
+		JumpArmed = Value ~= DEFAULT_JUMPPOWER
+		ApplyMovementToCurrent()
+	end,
+})
 
--- El Humanoid del respawn vuelve a 16; reaplica el valor elegido.
-local function BindCharacter(Character)
-	local Humanoid = Character:WaitForChild("Humanoid", 10)
-	if Humanoid then
-		Humanoid.WalkSpeed = CurrentWalkSpeed
-	end
-end
+-- ESP (separado de walk/jump)
+local espTab = window:CreateTab({ name = "ESP" })
 
-LocalPlayer.CharacterAdded:Connect(BindCharacter)
+espTab:CreateSection({ name = "Visual" })
 
-if LocalPlayer.Character then
-	task.spawn(BindCharacter, LocalPlayer.Character)
-end
+espTab:CreateToggle({
+	name = "ESP",
+	description = "Caja, nombre y distancia en studs de otros jugadores. Solo cliente.",
+	flag = "ESP",
+	callback = function(Enabled)
+		ESPEnabled = Enabled
+		if not Enabled then
+			ClearESP()
+		end
+		SyncRenderConn()
+	end,
+})
+
+-- Hitbox (separado de walk/jump)
+local hitboxTab = window:CreateTab({ name = "Hitbox" })
+
+hitboxTab:CreateSection({ name = "Hitbox" })
+
+hitboxTab:CreateToggle({
+	name = "Hitbox Expander",
+	description = "Parte invisible que expande la hitbox de otros jugadores. Solo cliente.",
+	flag = "Hitbox",
+	callback = function(Enabled)
+		HitboxEnabled = Enabled
+		if not Enabled then
+			ClearHitboxes()
+		end
+		SyncRenderConn()
+	end,
+})
+
+hitboxTab:CreateSlider({
+	name = "Hitbox Size",
+	description = "Tamaño en studs. 0 desactiva la expansión.",
+	range = { 0, 30 },
+	increment = 1,
+	value = CurrentHitboxSize,
+	suffix = "studs",
+	flag = "HitboxSize",
+	callback = function(Value)
+		CurrentHitboxSize = Value
+		-- el bucle se encarga de crear/ajustar/destruir en el siguiente frame
+	end,
+})
