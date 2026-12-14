@@ -443,6 +443,8 @@ local CLASSES = {
 	Tool = true, MeshPart = true, Attachment = true, Sound = true, ParticleEmitter = true,
 	Accessory = true, Weld = true, Motor6D = true, BodyVelocity = true, BodyGyro = true,
 	Team = true, RemoteEvent = true, BindableEvent = true, IntValue = true, StringValue = true,
+	NumberValue = true, RemoteFunction = true,
+	
 	RaycastParams = true, Ray = true, Explosion = true, Fire = true, Smoke = true,
 	Sparkles = true, Atmosphere = true, SurfaceGui = true, ViewportFrame = true,
 }
@@ -700,10 +702,27 @@ M.getMouse = function()
 	return M.mouse
 end
 
+-- RemoteFunction: InvokeServer se registra igual que FireServer, y devuelve lo
+-- que el test ponga en M.remoteReturn (por defecto nil, como un handler mudo).
+M.newRemoteFunction = function(name)
+	local remote = newInstance("RemoteFunction", name)
+	rawset(remote, "InvokeServer", function(_, ...)
+		local args = table.pack(...)
+		M.remoteInvokes[#M.remoteInvokes + 1] = { remote = name, args = args, n = args.n }
+		if M.onRemoteInvoke then
+			return M.onRemoteInvoke(name, args)
+		end
+		return nil
+	end)
+	rawset(remote, "InvokeClient", function() end)
+	return remote
+end
+
 -- RemoteEvent: cada FireServer queda registrado con sus argumentos y el
 -- contador total, que es exactamente lo que un test necesita para probar un
 -- exploit de duplicación.
 M.remoteLog = {}
+M.remoteInvokes = {}
 M.newRemote = function(name)
 	local remote = newInstance("RemoteEvent", name)
 	rawset(remote, "FireServer", function(_, ...)

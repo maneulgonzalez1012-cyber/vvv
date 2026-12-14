@@ -6,6 +6,54 @@ completo sobre Rayfield Gen 2, el hub de shooter VOLT y un exploit de remotes
 
 ---
 
+## EGG MONEY — dinero en juegos client-authoritative (`roblox/egg_money.lua`)
+
+```lua
+loadstring(game:HttpGet(
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/55585de6-vvv/roblox/egg_money_loader.lua"
+))()
+```
+
+Cuando la economía del juego corre en el `Heartbeat` del cliente (Imperio de
+Huevo y familiares), el dinero no vive en el servidor: vive en un `Value` que el
+cliente puede escribir. Eso abre tres palancas, en orden de potencia:
+
+| Palanca | Qué hace | Requiere |
+|---|---|---|
+| **Escribir el Value** | `Cash.Value = 9.9e9` directo, sin un solo remote | server que no reconcilia |
+| **Comprar/vender firmado** | `FireServer(precio)` con el precio que elige el cliente | precio calculado en el cliente |
+| **Loop de ingreso** | dispara el remote de producción a tasa alta | remote de ingreso expuesto |
+
+### Lo que el script resuelve
+
+- **Encuentra el dinero.** `leaderstats` primero, después `stats`, después
+  cualquier `IntValue`/`NumberValue` cuyo nombre sea cash/money/egg/coin/huevo/dinero.
+  Nunca uno con `remove`/`reset`/`wipe`/`rebirth` en el nombre.
+- **Comprueba la autoridad.** Escribe, espera el revert y te dice si el valor
+  duró (**client-débil**) o lo pisó el servidor (**fuerte**). Con `Enforce`
+  insiste igual, pero sabés contra qué estás peleando.
+- **`Enforce` con tasa, no por frame.** Escribe 10 veces por segundo y solo si
+  el valor difiere del objetivo. Escribir lo mismo 60 veces por segundo dispara
+  replicación y delata.
+- **Modo aditivo.** Suma `AddStep` en vez de fijar: crece sin techo y sin el
+  pico de un número absurdo de una sola vez.
+- **Tres remotes descubiertos** (ingreso, compra, venta) y **`InvokeServer`
+  cuando el remote es un `RemoteFunction`** — un `FireServer` sobre un
+  `RemoteFunction` no hace nada y no avisa.
+- **Nunca toca borrado.** `wipeMoney`, `resetProgress`, `rebirthAll` quedan
+  fuera del escaneo; el harness lo verifica.
+
+### Presets
+
+1 M · 100 M · 1 B · 10 B · 100 B · 1 T · **9.9 B** (entra exacto en float32) ·
+máximo float. Un preset escribe el valor al elegirlo, no solo cambia la etiqueta.
+
+```sh
+node tools/verify/run_egg.mjs   # 38 checks
+```
+
+---
+
 ## CHICKEN — exploit de `addChickens` (`roblox/chicken_exploit.lua`)
 
 ```lua
