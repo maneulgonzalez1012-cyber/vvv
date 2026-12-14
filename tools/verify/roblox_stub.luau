@@ -151,23 +151,56 @@ Vector3.yAxis = Vector3.new(0, 1, 0)
 
 local CFrame = {}
 local CF_META = {}
-CF_META.__index = CF_META
+-- LookVector/RightVector/UpVector son derivadas en Roblox; sin ellas no se puede
+-- probar nada que apunte la cámara (aimbot, fly, tracers).
+CF_META.__index = function(self, key)
+	local raw = rawget(self, key)
+	if raw ~= nil then
+		return raw
+	end
+	if key == "LookVector" then
+		return rawget(self, "_look") or Vector3.new(0, 0, -1)
+	elseif key == "RightVector" then
+		local look = rawget(self, "_look") or Vector3.new(0, 0, -1)
+		return Vector3.new(-look.Z, 0, look.X)
+	elseif key == "UpVector" then
+		return Vector3.new(0, 1, 0)
+	elseif key == "Rotation" then
+		return Vector3.new(0, 0, 0)
+	end
+	return nil
+end
 CF_META.__mul = function(a, b)
 	if b._isCFrame then
 		return CFrame.new(a.Position.X + b.Position.X, a.Position.Y + b.Position.Y, a.Position.Z + b.Position.Z)
 	end
 	return Vector3.new(a.Position.X + b.X, a.Position.Y + b.Y, a.Position.Z + b.Z)
 end
+CF_META.__tostring = function(c)
+	local p = c.Position
+	return string.format("CFrame(%.2f, %.2f, %.2f)", p.X, p.Y, p.Z)
+end
 function CFrame.new(x, y, z)
 	-- CFrame.new(x, y, z) and CFrame.new(Vector3): both land on a position-only
-	-- frame, which is all the projection math in the ESP needs.
+	-- frame, which is all the projection math needs.
 	if type(x) == "table" then
 		return setmetatable({ Position = x, _isCFrame = true }, CF_META)
 	end
 	return setmetatable({ Position = Vector3.new(x or 0, y or 0, z or 0), _isCFrame = true }, CF_META)
 end
 CFrame.lookAt = function(from, to)
-	return CFrame.new(from)
+	local dx, dy, dz = to.X - from.X, to.Y - from.Y, to.Z - from.Z
+	local length = math.sqrt(dx * dx + dy * dy + dz * dz)
+	local look
+	if length < 1e-6 then
+		look = Vector3.new(0, 0, -1)
+	else
+		look = Vector3.new(dx / length, dy / length, dz / length)
+	end
+	return setmetatable({ Position = from, _isCFrame = true, _look = look }, CF_META)
+end
+CFrame.Angles = function()
+	return CFrame.new(0, 0, 0)
 end
 CFrame.identity = CFrame.new(0, 0, 0)
 
@@ -208,7 +241,12 @@ end
 
 local Color3 = {}
 local COLOR3_META = {}
-COLOR3_META.__index = COLOR3_META
+COLOR3_META.__index = function(self, key)
+	if key == "R" or key == "G" or key == "B" then
+		return rawget(self, key)
+	end
+	return COLOR3_META[key]
+end
 function Color3.new(r, g, b)
 	return tag(setmetatable({ R = r or 0, G = g or 0, B = b or 0 }, COLOR3_META), "Color3")
 end
@@ -332,6 +370,14 @@ local Enum = {
 	ThumbnailType = EnumType.new("ThumbnailType", list("HeadShot,AvatarBust,AvatarThumbnail")),
 	HighlightDepthMode = EnumType.new("HighlightDepthMode", list("AlwaysOnTop,Occluded")),
 	ThumbnailSize = EnumType.new("ThumbnailSize", list("Size48x48,Size60x60,Size100x100,Size150x150,Size180x180,Size420x420")),
+	RenderPriority = {
+		First = { Name = "First", Value = 0 },
+		Input = { Name = "Input", Value = 100 },
+		Camera = { Name = "Camera", Value = 200 },
+		Character = { Name = "Character", Value = 300 },
+		Last = { Name = "Last", Value = 2000 },
+	},
+	RaycastFilterType = EnumType.new("RaycastFilterType", list("Exclude,Include,Blacklist,Whitelist")),
 	UIFlexAlignment = EnumType.new("UIFlexAlignment", list("None,Fill,SpaceAround,SpaceBetween,SpaceEvenly")),
 }
 
@@ -395,7 +441,10 @@ local CLASSES = {
 	Folder = true, Model = true, Part = true, Humanoid = true, Camera = true,
 	LocalScript = true, Player = true, PlayerGui = true, Backpack = true,
 	Tool = true, MeshPart = true, Attachment = true, Sound = true, ParticleEmitter = true,
-	Accessory = true, Weld = true, Motor6D = true, 
+	Accessory = true, Weld = true, Motor6D = true, BodyVelocity = true, BodyGyro = true,
+	Team = true,
+	RaycastParams = true, Ray = true, Explosion = true, Fire = true, Smoke = true,
+	Sparkles = true, Atmosphere = true, SurfaceGui = true, ViewportFrame = true,
 }
 
 local function isA(self, class)
@@ -443,7 +492,10 @@ local function newInstance(class, name)
 	inst.Rotation = 0
 	inst.AbsolutePosition = Vector2.new(0, 0)
 	inst.AbsoluteSize = Vector2.new(0, 0)
-	return setmetatable(inst, META)
+	-- typeof() en Roblox devuelve "Instance" para todo Instance. Sin esto, el
+	-- código que valida `typeof(x) == "Instance"` (y todo el hub lo hace) ve
+	-- "table" y descarta cada objeto del mundo.
+	return tag(setmetatable(inst, META), "Instance")
 end
 
 META.__index = function(self, key)
@@ -464,6 +516,9 @@ META.__index = function(self, key)
 	end
 	if key == "AbsolutePosition" or key == "AbsoluteSize" then
 		return rawget(self, key)
+	end
+	if key == "GetMouse" and self.ClassName == "Player" then
+		return M.getMouse
 	end
 	return Instance[key]
 end
@@ -577,8 +632,26 @@ function Instance:WaitForChild(name)
 	end
 	return hit
 end
+function Instance:FindFirstAncestorOfClass(class)
+	local node = rawget(self, "_parent")
+	while node do
+		if node.ClassName == class then
+			return node
+		end
+		node = rawget(node, "_parent")
+	end
+	return nil
+end
 function Instance:GetFullName()
 	return (self.Parent and self.Parent:GetFullName() .. "." or "") .. self.Name
+end
+function Instance:FindFirstChildOfClass(class)
+	for _, c in ipairs(self._children) do
+		if c.ClassName == class then
+			return c
+		end
+	end
+	return nil
 end
 function Instance:Destroy()
 	self._destroyed = true
@@ -621,6 +694,16 @@ end
 function Instance:ReleaseFocus()
 	if self.FocusLost then
 		self.FocusLost:Fire(false)
+	end
+end
+M.getMouse = function()
+	return M.mouse
+end
+
+function Instance:ChangeState(state)
+	self._state = state
+	if self.StateChanged then
+		self.StateChanged:Fire(nil, state)
 	end
 end
 function Instance:GetPlayers()
@@ -765,6 +848,31 @@ function M.makeWorld()
 	Services.RunService.Heartbeat = newSignal("RunService.Heartbeat")
 	Services.RunService.RenderStepped = newSignal("RunService.RenderStepped")
 	Services.RunService.Stepped = newSignal("RunService.Stepped")
+	local renderBound = {}
+	Services.RunService.BindToRenderStep = function(_, name, priority, fn)
+		renderBound[name] = { priority = priority, fn = fn }
+		M.renderSteps = renderBound
+	end
+	Services.RunService.UnbindFromRenderStep = function(_, name)
+		renderBound[name] = nil
+	end
+	-- los tests disparan un frame real: RenderStepped + todo lo bindeado
+	local baseRender = Services.RunService.RenderStepped
+	M.fireFrame = function(dt)
+		dt = dt or 1 / 60
+		local copy = {}
+		for name, entry in pairs(renderBound) do
+			copy[#copy + 1] = entry
+		end
+		table.sort(copy, function(a, b) return (a.priority or 0) < (b.priority or 0) end)
+		for _, entry in ipairs(copy) do
+			pcall(entry.fn, dt)
+		end
+		baseRender:Fire(dt)
+		-- el Heartbeat real llega después del render en el mismo frame; sin
+		-- esto, todo lo que el hub hace en Heartbeat nunca correría en el test.
+		Services.RunService.Heartbeat:Fire(dt)
+	end
 	Services.TweenService = newService("TweenService")
 	local camRef = cam
 	cam.WorldToViewportPoint = function(_, worldPoint)
@@ -788,6 +896,24 @@ function M.makeWorld()
 		local v, _ = cam.WorldToViewportPoint(cam, p)
 		return v
 	end
+	-- raycast determinista: el stub devuelve nil (nada en el camino) salvo que el
+	-- test instale M.raycastHook, que es la única forma de probar "hay pared".
+	world.Raycast = function(_, origin, direction, params)
+		if M.raycastHook then
+			return M.raycastHook(origin, direction, params)
+		end
+		return nil
+	end
+
+	players.GetPlayerFromCharacter = function(_, character)
+		for _, player in ipairs(players._children) do
+			if player.ClassName == "Player" and player.Character == character then
+				return player
+			end
+		end
+		return nil
+	end
+
 	Services.UserInputService = newService("UserInputService")
 	Services.UserInputService.IsKeyDown = function() return false end
 	Services.UserInputService.GetMouseLocation = function()
@@ -814,8 +940,15 @@ function M.makeWorld()
 	Services.SoundService = newService("SoundService")
 	Services.ContentProvider = newService("ContentProvider")
 
+	-- cacheado: el hub pide el mismo servicio varias veces y necesita ESTA tabla
+	-- (VirtualUser con contador, por ejemplo), no una nueva por llamada.
 	game_.GetService = function(_, name)
-		return Services[name] or newService(name)
+		local service = Services[name]
+		if not service then
+			service = newService(name)
+			Services[name] = service
+		end
+		return service
 	end
 	game_.FindService = game_.GetService
 	game_.HttpGet = function(_, url)
@@ -823,6 +956,46 @@ function M.makeWorld()
 	end
 	game_.IsLoaded = function() return true end
 	game_.ServiceAdded = newSignal("game.ServiceAdded")
+
+	-- Mouse: en Roblox es userdata con metatable, y el silent aim vive de
+	-- hookear ese __index. Acá se replica igual: props crudos + __index.
+	M.mouseProps = {
+		Hit = CFrame.new(0, 0, -100),
+		Target = nil,
+		X = 0,
+		Y = 0,
+		ViewSizeX = 1920,
+		ViewSizeY = 1080,
+		Icon = false,
+	}
+	local props = M.mouseProps
+	local mouseMeta = {}
+	mouseMeta.__index = function(_, key)
+		if key == "Click" then
+			return function() end
+		end
+		if key == "UnitRay" and props.UnitRay == nil then
+			return { Origin = Vector3.new(0, 0, 0), Direction = Vector3.new(0, 0, -1) }
+		end
+		return props[key]
+	end
+	mouseMeta.__newindex = function(_, key, value)
+		props[key] = value
+	end
+	M.mouseMetatable = mouseMeta
+	M.mouse = tag(setmetatable({}, mouseMeta), "Mouse")
+
+	-- contador de clics: los tests leen cuántas veces el triggerbot disparó
+	M.clicks = 0
+	Services.VirtualUser = newService("VirtualUser")
+	Services.VirtualUser.ClickButton1 = function()
+		M.clicks += 1
+	end
+	Services.VirtualUser.ClickButton2 = function()
+		M.clicks += 1
+	end
+	Services.VirtualUser.CaptureController = function() end
+	Services.VirtualUser.CaptureFocus = function() end
 
 	return game_, Services
 end
@@ -891,6 +1064,21 @@ function M.installGlobals(game_)
 		return rawTypeof(v)
 	end
 	_G.EnumItem = EnumItem
+	_G.RaycastParams = {
+		new = function()
+			return tag({
+				FilterType = Enum.RaycastFilterType.Exclude,
+				FilterDescendantsInstances = {},
+				IgnoreWater = false,
+				CollisionGroup = "Default",
+			}, "RaycastParams")
+		end,
+	}
+	_G.Ray = {
+		new = function(origin, direction)
+			return tag({ Origin = origin, Direction = direction, Unit = direction }, "Ray")
+		end,
+	}
 end
 
 M.Enum = Enum

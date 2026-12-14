@@ -1,7 +1,84 @@
-# vvv — NOVA UI + Vanta + VOLT ESP
+# vvv — VOLT hub, NOVA UI, Vanta
 
-Framework de interfaces para Roblox (NOVA UI), sistema de carga (Vanta) y un ESP
-completo sobre Rayfield Gen 2.
+Framework de interfaces para Roblox (NOVA UI), sistema de carga (Vanta), un ESP
+completo sobre Rayfield Gen 2 y el hub de shooter VOLT.
+
+---
+
+## VOLT — hub de shooter (`roblox/volt_hub.lua`)
+
+Un solo loadstring para todo lo indispensable de un shooter de Roblox.
+
+```lua
+loadstring(game:HttpGet(
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/55585de6-vvv/roblox/volt_hub_loader.lua"
+))()
+```
+
+El loader trae los 8 módulos **antes** de ejecutar el hub y los deja en
+`_G.__MODULE_SOURCES__`: si un módulo no baja, aborta nombrando cuál faltó y
+dibuja la caja de error en pantalla. Usar el hub pelado (sin loader) también
+funciona: baja cada módulo por HTTP a demanda.
+
+| Módulo | Qué trae |
+|---|---|
+| `core/util.lua` | targets, distancias, limpieza de conexiones, disco |
+| `core/aim.lua` | aimbot, silent aim, triggerbot, predicción, chequeo de pared |
+| `core/esp.lua` | cajas, vida, nombre, distancia, tracer, chams |
+| `core/move.lua` | WalkSpeed, JumpPower, salto infinito, fly, noclip |
+| `core/hitbox.lua` | expansor por grupo, restauración exacta |
+| `core/misc.lua` | anti-afk, fullbright, sin niebla, sin efectos, anti-fling |
+| `core/config.lua` | save/load a disco con namespace por sección |
+| `core/ui.lua` | ventana Rayfield Gen 2 (5 tabs) y panel mínimo de respaldo |
+
+### Controles
+
+| Input | Acción |
+|---|---|
+| Click derecho (mantener) | aimbot en modo `Hold` |
+| `LeftAlt` | arma/desarma en modo `Toggle` |
+| `WASD` | dirección de vuelo relativa a la cámara |
+| `RightControl` | muestra/oculta la ventana |
+
+### Lo que está resuelto, no "implementado"
+
+- **Silent aim real.** Hookea el `__index` de la metatable del `Mouse` para que
+  el juego lea `Mouse.Hit`/`Mouse.UnitRay` en el hueso elegido sin mover la
+  cámara. Si el executor no expone `getrawmetatable`/`setreadonly`/
+  `hookfunction`, el toggle **se apaga solo** y lo dice con el motivo exacto —
+  no se queda prendido fingiendo.
+- **Aimbot con predicción.** Velocidad medida en el frame anterior, lead en
+  segundos, opción de caída de bala (1/2·g·t², g = 196.2). Se apunta al hueso
+  (`Head`/`UpperTorso`/`HumanoidRootPart`), no al origen del modelo.
+- **Smoothing sobre ángulo, no sobre posición.** Interpolar posición hace que
+  la cámara se acerque al target a mitad de giro.
+- **Chequeo de pared** con `Workspace:Raycast` filtrando tu personaje.
+- **Triggerbot** con `VirtualUser:ClickButton1` y delay configurable; ignora
+  compañeros de equipo y cualquier parte que no sea el hueso.
+- **Un solo loop.** `BindToRenderStep(Enum.RenderPriority.Camera.Value + 1)`
+  para aim y ESP — es la única forma de escribir `Camera.CFrame` después del
+  script de cámara del juego. Heartbeat para movimiento, hitbox y varios.
+  Si el executor no soporta `BindToRenderStep`, cae a `RenderStepped` y avisa.
+- **Re-ejecución limpia.** Cargar el script dos veces apaga la instancia previa,
+  desconecta todo y destruye la GUI.
+
+### Lo que este hub no hace, y por qué
+
+| No hay | Motivo |
+|---|---|
+| wallhack por `Drawing` | no existe en todos los executors y se dibuja encima de todo: las paredes no tapan nada |
+| godmode | la vida la manda el servidor; un toggle local lo pisa el siguiente hit |
+| auto-farm / auto-win | es específico de cada juego — un botón que no hace nada es peor que no tenerlo |
+
+### Aviso de alcance de cada módulo
+
+`Size` en tu personaje **replica al servidor** (te agrandás de verdad).
+`Size` en otros jugadores es **solo local**: cambia lo que ves y lo que
+raycasteás desde tu cliente, no el cálculo del servidor.
+
+```sh
+node tools/verify/run_hub.mjs      # 63 checks — hub + loader
+```
 
 ---
 
@@ -75,6 +152,7 @@ señales, servicios, datatypes, scheduler y `Camera:WorldToViewportPoint`.
 
 ```sh
 npm install --no-save @luau-rs/luau
+node tools/verify/run_hub.mjs      # 63 checks — hub completo + loader
 node tools/verify/run_esp.mjs      # 30 checks — ESP + loader
 node tools/verify/run_hitbox.mjs   # 34 checks — hitbox + loader
 node tools/verify/run_verify.mjs   # 40 checks — NOVA UI
