@@ -89,6 +89,11 @@ events.Parent = ReplicatedStorage
 local addChickens = Stub.newRemote("addChickens")
 addChickens.Parent = remotes
 
+local collectEggs = Stub.newRemote("collectEggs")
+collectEggs.Parent = remotes
+local depositEggs = Stub.newRemote("depositEggs")
+depositEggs.Parent = remotes
+
 -- un cebo: remote de borrado con "chicken" en el nombre. un escaneo ingenuo lo
 -- elige y borra el inventario del usuario.
 local removeChickens = Stub.newRemote("removeChickens")
@@ -168,15 +173,22 @@ check("stream_active", api.State.active == true, "activo")
 -- 1 segundo a 60 fps: 20 inv/s ± el frame en curso
 frame(60)
 local streamed = #Stub.remoteLog
-check("stream_one_second", math.abs(streamed - 20) <= 2,
-	string.format("%d invocaciones en 1s (esperado ~20)", streamed))
+local addCount = 0
+for _, entry in ipairs(Stub.remoteLog) do
+	if entry.remote == "addChickens" then addCount += 1 end
+end
+check("stream_one_second", math.abs(addCount - 20) <= 2,
+	string.format("%d addChickens + %d collectEggs en 1s", addCount, streamed - addCount))
 
 -- el acumulador no debe crecer si un frame dura 1s de golpe
 Stub.remoteLog = {}
 frame(1, 1.0)
-local spiked = #Stub.remoteLog
-check("stream_no_debt_explosion", spiked <= 10,
-	string.format("%d invocaciones tras un frame de 1s", spiked))
+local spikedAdds = 0
+for _, entry in ipairs(Stub.remoteLog) do
+	if entry.remote == "addChickens" then spikedAdds += 1 end
+end
+check("stream_no_debt_explosion", spikedAdds <= 10,
+	string.format("%d addChickens tras un frame de 1s", spikedAdds))
 
 api.Stop()
 check("stream_stops", api.State.active == false, "detenido")
@@ -237,13 +249,128 @@ frame(120)
 
 local totalChickens = 0
 for _, entry in ipairs(Stub.remoteLog) do
-	totalChickens += entry.args[1]
+	if entry.remote == "addChickens" and type(entry.args[1]) == "number" then
+		totalChickens += entry.args[1]
+	end
 end
 check("max_total_capped", totalChickens >= 50 and totalChickens <= 60,
 	string.format("%d pedidos con tope 50", totalChickens))
 check("max_total_stops", api.State.active == false, "loop cortado por tope")
 
 -- limpiar el tope para el resto de los tests
+api.Config.MaxTotal = 0
+
+------------------------------------------------------------------------
+-- 7b. collectEggs / depositEggs
+------------------------------------------------------------------------
+
+api.Reset()
+Stub.remoteLog = {}
+api.Config.Mode = "Stream"
+api.Config.Amount = 1
+api.Config.Rate = 20
+api.Config.AutoCollect = true
+api.Config.CollectRate = 10
+api.Config.AutoDeposit = true
+api.Config.DepositRate = 5
+api.Config.Order = "add-first"
+api.Start()
+frame(60)
+
+local counts = {}
+for _, entry in ipairs(Stub.remoteLog) do
+	counts[entry.remote] = (counts[entry.remote] or 0) + 1
+end
+check("collect_fires", (counts.collectEggs or 0) > 0, (counts.collectEggs or 0) .. " llamadas")
+check("deposit_fires", (counts.depositEggs or 0) > 0, (counts.depositEggs or 0) .. " llamadas")
+check("side_rates_respected",
+	math.abs((counts.collectEggs or 0) - 10) <= 2 and math.abs((counts.depositEggs or 0) - 5) <= 2,
+	string.format("collect %d (esperado 10) · deposit %d (esperado 5)",
+		counts.collectEggs or 0, counts.depositEggs or 0))
+
+local zeroArg = true
+for _, entry in ipairs(Stub.remoteLog) do
+	if entry.remote ~= "addChickens" and entry.n ~= 0 then
+		zeroArg = false
+	end
+end
+check("side_remotes_no_args", zeroArg, "collect/deposit se llaman vacíos")
+
+-- orden: con add-first, el primer remote de cada ciclo es addChickens
+check("order_add_first", Stub.remoteLog[1].remote == "addChickens", Stub.remoteLog[1].remote)
+
+-- toggles: apagar una fase la silencia sin matar el ciclo
+api.Stop()
+api.Reset()
+Stub.remoteLog = {}
+api.Config.AutoCollect = false
+api.Config.AutoDeposit = false
+api.Start()
+frame(30)
+local silenced = { add = 0, collect = 0, deposit = 0 }
+for _, entry in ipairs(Stub.remoteLog) do
+	if entry.remote == "addChickens" then
+		silenced.add += 1
+	elseif entry.remote == "collectEggs" then
+		silenced.collect += 1
+	elseif entry.remote == "depositEggs" then
+		silenced.deposit += 1
+	end
+end
+check("phase_toggles_work",
+	silenced.add > 0 and silenced.collect == 0 and silenced.deposit == 0,
+	string.format("add %d · collect %d · deposit %d", silenced.add, silenced.collect, silenced.deposit))
+api.Stop()
+
+-- manual: api.Collect / api.Deposit, y con collect-first el orden cambia
+Stub.remoteLog = {}
+local collectBefore, depositBefore = api.Counters()
+api.Collect()
+api.Deposit()
+check("manual_side_calls", #Stub.remoteLog == 2
+	and Stub.remoteLog[1].remote == "collectEggs"
+	and Stub.remoteLog[2].remote == "depositEggs", #Stub.remoteLog .. " llamadas")
+
+local collectAfter, depositAfter = api.Counters()
+check("counters_track_phases",
+	collectAfter == collectBefore + 1 and depositAfter == depositBefore + 1,
+	string.format("collect %d→%d · deposit %d→%d",
+		collectBefore, collectAfter, depositBefore, depositAfter))
+
+Stub.remoteLog = {}
+api.Config.AutoCollect = true
+api.Config.AutoDeposit = true
+api.Config.Order = "collect-first"
+api.Config.CollectRate = 60
+api.Config.DepositRate = 60
+api.Config.Rate = 60
+api.Start()
+frame(2)
+check("order_collect_first",
+	Stub.remoteLog[1] ~= nil and Stub.remoteLog[1].remote ~= "addChickens",
+	Stub.remoteLog[1] and Stub.remoteLog[1].remote or "nada")
+api.Stop()
+api.Config.Order = "add-first"
+api.Config.CollectRate = 20
+api.Config.DepositRate = 20
+api.Config.Rate = 20
+
+-- fases ausentes: el script sigue vivo con addChickens
+local held = { collect = api.SideRemotes().collect, deposit = api.SideRemotes().deposit }
+api.SideRemotes().collect = nil
+api.SideRemotes().deposit = nil
+api.Reset()
+Stub.remoteLog = {}
+api.Start()
+frame(30)
+local stillAdds = 0
+for _, entry in ipairs(Stub.remoteLog) do
+	if entry.remote == "addChickens" then stillAdds += 1 end
+end
+check("missing_phases_degrade", stillAdds > 0, stillAdds .. " addChickens sin las otras fases")
+api.Stop()
+api.SideRemotes().collect = held.collect
+api.SideRemotes().deposit = held.deposit
 api.Config.MaxTotal = 0
 
 ------------------------------------------------------------------------
@@ -352,7 +479,7 @@ game_.HttpGet = previousHttpGet
 local stray = {}
 for _, message in ipairs(captured) do
 	local expected = false
-	for _, fragment in ipairs({ "panel mínimo", "Rayfield", "no encontré" }) do
+	for _, fragment in ipairs({ "panel mínimo", "Rayfield", "no encontré", "no existe en este juego" }) do
 		if message:find(fragment, 1, true) then
 			expected = true
 		end

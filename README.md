@@ -26,6 +26,33 @@ game:GetService("ReplicatedStorage"):WaitForChild("events")
 argumentos. Si el handler no valida el primer argumento, la cantidad es lo que
 mande el cliente.
 
+También automatiza las otras dos fases del ciclo de granja:
+
+```lua
+game:GetService("ReplicatedStorage"):WaitForChild("events")
+	:WaitForChild("remotes"):WaitForChild("collectEggs"):FireServer()
+
+game:GetService("ReplicatedStorage"):WaitForChild("events")
+	:WaitForChild("remotes"):WaitForChild("depositEggs"):FireServer()
+```
+
+`addChickens` → los pollos ponen huevos. `collectEggs` → entran al inventario.
+`depositEggs` → se convierten en valor. Las tres van en el mismo loop porque
+separadas no sirven: con pollos y sin recogida tenés cero huevos, y depositar
+sin haber recogido no deposita nada.
+
+| Ajuste | Default | Qué hace |
+|---|---|---|
+| `AutoCollect` / `CollectRate` | on / 20 inv/s | `collectEggs()` en cada ciclo |
+| `AutoDeposit` / `DepositRate` | on / 20 inv/s | `depositEggs()` en cada ciclo |
+| `Order` | `add-first` | `add-first` o `collect-first`, según si el juego consume el huevo al recogerlo |
+
+Los dos se llaman **sin argumentos**, igual que tu vector. Un `0` de relleno
+rompe el handler en la mitad de los juegos. Si una fase no existe en el juego,
+el script avisa y sigue con las otras — nunca muere por un remote ausente.
+`Chunk` y `Burst` son de un solo disparo: mandar 500 por frame no es "más", es
+un kick.
+
 | Modo | Qué manda | Cuándo usarlo |
 |---|---|---|
 | `Stream` (default) | `{ Amount, Slot }` a N inv/s | sostenido, sobrevive a un clamp de cantidad y al rate limit de Roblox |
@@ -54,7 +81,7 @@ default es 20 por eso, no por prudencia.
 - Si el remote no existe: error **con el path y las causas**, no un índice nil.
 
 ```sh
-node tools/verify/run_chicken.mjs   # 36 checks
+node tools/verify/run_chicken.mjs   # 46 checks
 ```
 
 ---
