@@ -226,8 +226,8 @@ end
 -- Rayfield Gen 2 v1.1.0 requiere HttpGet/loadstring; el espejo está fijado a un commit.
 local function loadRayfield()
     local urls = {
-        "https://sirius.menu/gen2",
         "https://raw.githubusercontent.com/Dan1yxTeam/Rayfield-Gen2/bca90db7d921415234271321ffaf83c58a044dd8/source.lua",
+        "https://sirius.menu/gen2",
     }
     local lastError = "sin respuesta"
     for _, url in ipairs(urls) do
@@ -292,6 +292,7 @@ local ok, uiError = pcall(function()
     esp:OnDestroy(function()
         if window and not window.unloaded and type(window.Unload) == "function" then window:Unload() end
     end)
+    if type(window.Show) == "function" then pcall(function() window:Show() end) end
 end)
 
 if not ok then

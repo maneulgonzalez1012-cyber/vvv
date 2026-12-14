@@ -98,7 +98,7 @@ local game = {
     GetService = function(_, name) return assert(services[name], name) end,
     HttpGet = function(_, url)
         httpCalls[#httpCalls + 1] = url
-        if httpMode == "fail" or (httpMode == "fallback" and url == "https://sirius.menu/gen2") then
+        if httpMode == "fail" or (httpMode == "fallback" and url:find("Dan1yxTeam/Rayfield-Gen2", 1, true)) then
             error("offline")
         end
         return string.rep("x", 100) .. "RAYFIELD_GEN2"
@@ -123,7 +123,7 @@ local function control(props)
 end
 local rayfield = {}
 function rayfield:CreateWindow(props)
-    local window = { props = props, tabs = {}, unloaded = false, hidden = false, unloadCalls = 0 }
+    local window = { props = props, tabs = {}, unloaded = false, hidden = true, unloadCalls = 0 }
     function window:CreateTab(tabProps)
         local tab = { props = tabProps, controls = {}, sections = {} }
         function tab:CreateSection(sectionProps) self.sections[#self.sections + 1] = sectionProps end
@@ -139,6 +139,7 @@ function rayfield:CreateWindow(props)
         self.tabs[#self.tabs + 1] = tab
         return tab
     end
+    function window:Show() self.hidden = false end
     function window:ToggleHide() self.hidden = not self.hidden end
     function window:Unload() self.unloaded = true; self.unloadCalls = self.unloadCalls + 1 end
     rayfieldWindows[#rayfieldWindows + 1] = window
@@ -249,8 +250,8 @@ local loaderAPI = runLoader()
 local window = rayfieldWindows[1]
 assert(window, "Rayfield window missing: " .. table.concat(warnings, " | "))
 local tab = window.tabs[1]
-assert(httpCalls[1] == "https://sirius.menu/gen2" and httpCalls[2]:find("Dan1yxTeam/Rayfield-Gen2", 1, true), "Rayfield fallback")
-assert(loadstringCalls == 1 and window.props.name == "ESP Roblox" and tab.props.name == "ESP", "Rayfield window and tab")
+assert(httpCalls[1]:find("Dan1yxTeam/Rayfield-Gen2", 1, true) and httpCalls[2] == "https://sirius.menu/gen2", "Rayfield fallback")
+assert(loadstringCalls == 1 and window.props.name == "ESP Roblox" and tab.props.name == "ESP" and not window.hidden, "Rayfield window and tab shown")
 assert(tab.controls["ESP activo"].value and tab.controls["Nombres"].value and tab.controls["Vida"].value, "GUI defaults")
 assert(tab.controls["Transparencia del relleno"].value == 75, "GUI slider default")
 local loaderHighlight = newModel:FindFirstChild("SimpleESP_Highlight")
@@ -272,7 +273,7 @@ assert(window.hidden, "GUI hide button")
 httpMode = "primary"
 httpCalls = {}
 local nextLoader = runLoader()
-assert(window.unloaded and #rayfieldWindows == 2 and #httpCalls == 1, "rerun unloads old GUI and uses primary")
+assert(window.unloaded and #rayfieldWindows == 2 and #httpCalls == 1 and httpCalls[1]:find("Dan1yxTeam/Rayfield-Gen2", 1, true), "rerun unloads old GUI and uses GitHub primary")
 local nextWindow = rayfieldWindows[2]
 nextWindow.tabs[1].controls["Cerrar ESP y GUI"].callback()
 assert(nextWindow.unloaded and _G.SimpleRobloxESP == nil, "GUI close button cleans ESP")
