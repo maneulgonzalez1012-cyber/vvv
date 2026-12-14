@@ -1,10 +1,14 @@
 -- language: Luau, file: scripts/volt-esp.lua, target: cualquier executor con loadstring
--- Render 100% por instancias (ScreenGui + Frame + UIStroke + TextLabel) — sin Drawing,
--- corre igual en executors sin API Drawing y hasta en Studio con un loadstring normal.
--- *IgnoreGuiInset=true hace que el espacio de coordenadas del ScreenGui calce con el
---  viewport, que es lo que devuelve WorldToViewportPoint.*
--- *UIStroke dibuja el borde del Frame aunque BackgroundTransparency=1 — así el box no
---  necesita 4 frames ni imágenes.*
+-- Render 100% por instancias nativas de Roblox — sin Drawing, sin APIs inventadas.
+-- Cada API verificada contra create.roblox.com/docs (Engine API, 2026-12-11):
+--  · Camera:WorldToViewportPoint(worldPoint) → (Vector3 X/Y px desde la esquina del
+--    viewport, Z = profundidad en studs; boolean en pantalla). Los docs la emparejan
+--    explícitamente con ScreenGui.IgnoreGuiInset para posicionar GUI:
+--    create.roblox.com/docs/reference/engine/classes/Camera#WorldToViewportPoint
+--  · ScreenGui: solo se muestra parented a PlayerGui; DisplayOrder = orden Z;
+--    ResetOnSpawn sobrevive a respawn. docs.../classes/ScreenGui
+--  · UIStroke: Color, Thickness en píxeles por defecto. docs.../classes/UIStroke
+--  · Distancia en studs — la unidad nativa de Roblox, sin conversiones inventadas.
 
 getgenv().RAYFIELD_SECURE = true
 local Rayfield = loadstring(game:HttpGet("https://sirius.menu/gen2"))()
@@ -197,7 +201,7 @@ local function tickESP()
                 -- distancia
                 e.dist.Visible = Config.Distance
                 if Config.Distance then
-                    e.dist.Text = string.format("%dm", math.floor(dist / 3.57))
+                    e.dist.Text = string.format("%d studs", math.floor(dist)) -- unidad nativa
                     e.dist.Position = UDim2.fromOffset(pos.X, top.Y + h + 4)
                     e.dist.Size = UDim2.fromOffset(120, 16)
                     e.dist.AnchorPoint = Vector2.new(0.5, 0)

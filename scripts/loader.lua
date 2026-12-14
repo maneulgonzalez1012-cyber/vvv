@@ -30,7 +30,9 @@ local function httpGet(url)
         end
         error(string.format("HTTP %s en %s", tostring(res and res.StatusCode), url))
     end
-    error("sin HttpGet ni request en este executor")
+    -- fallback nativo de Roblox (HttpService:GetAsync) — requiere que el juego
+    -- tenga "Allow HTTP Requests" activo, si no lanza y el warn lo reporta
+    return game:GetService("HttpService"):GetAsync(url)
 end
 
 local function shaUrl(owner, repo, sha, path)
