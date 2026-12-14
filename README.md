@@ -1,49 +1,182 @@
-# vvv — NOVA UI + Vanta
+# vvv — NOVA UI + Vanta + VOLT ESP
 
-Framework de interfaces para Roblox (NOVA UI) y sistema de carga (Vanta).
+Framework de interfaces para Roblox (NOVA UI), sistema de carga (Vanta) y un ESP
+completo sobre Rayfield Gen 2.
 
-## Cargar NOVA UI en un executor
+---
 
-**Usa este loader (recomendado):**
+## VOLT ESP — ESP con Rayfield Gen 2
+
+Un archivo, sin Drawing, sin assets, sin dependencias. Cajas ajustadas al
+bounding box real, barra de vida, nombre, distancia, tracer, esqueleto R6/R15,
+punto de cabeza y chams por `Highlight`.
+
+**Un solo loadstring (recomendado):**
 
 ```lua
 loadstring(game:HttpGet(
-  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/fix/loader-demo/examples/nova_loader.lua"
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/55585de6-vvv/roblox/volt_esp_loader.lua"
 ))()
 ```
 
-O manual (dos pasos):
+**Dos pasos (Rayfield explícito):**
 
 ```lua
-local REPO = "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/abfb90f8d4e640e82bf3e12f9c8537e4d02d5c91"
-
-local NOVA = loadstring(game:HttpGet(REPO .. "/roblox/nova.lua"))()
--- getgenv().NOVA queda seteado por nova.lua
-
-loadstring(game:HttpGet(REPO .. "/examples/nova_demo.lua"))()
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/gen2"))()
+loadstring(game:HttpGet(
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/55585de6-vvv/roblox/volt_esp.lua"
+))()
 ```
 
-### ⚠️ Path correcto
+| Archivo | Qué es |
+|---|---|
+| `roblox/volt_esp.lua` | El ESP + ventana Rayfield Gen 2 (3 tabs) |
+| `roblox/volt_esp_loader.lua` | Loader de un paso: fetch, 404-detect, compile, re-ejecución segura |
 
-| Archivo | Path real |
-|---------|-----------|
-| Framework | `roblox/nova.lua` |
-| Demo | `examples/nova_demo.lua` |
-| Loader robusto | `examples/nova_loader.lua` (branch `fix/loader-demo`) |
+### API
 
-**No uses** `roblox/nova_demo.lua` — ese path no existe.
+```lua
+local ESP = getgenv().VOLT_ESP
+ESP.Config.Chams = true        -- todo el estado vive acá
+ESP.Disable(); ESP.Enable()    -- encender / apagar sin descargar
+ESP.Save(); ESP.Load()         -- writefile/readfile si el executor lo permite
+ESP.Unload()                   -- desconecta, destruye GUI, saca los Highlight
+```
 
-## Fixes recientes (`fix/loader-demo`)
+### Qué controla la ventana
 
-- Comentario del demo apuntaba al path incorrecto → corregido.
-- Lookup de `NOVA` más resistente (`getgenv` o `_G`).
-- Nuevo `nova_loader.lua` con `pcall` y mensajes de error claros.
+`ESP` · `Colores` · `Ajustes`
 
-## Commit estable del artefacto
+- Encender, cajas, esqueleto, punto de cabeza, chams
+- Nombre, vida, distancia, tracer
+- Distancia máxima (100–5000 studs), grosor, tamaño de texto
+- Color de enemigo, aliado, texto, tracer
+- Ignorar compañeros de equipo
+- Guardar / cargar / reiniciar config, tecla para ocultar la ventana
 
-`abfb90f8d4e640e82bf3e12f9c8537e4d02d5c91` (incluye el fix de `script.Core` en el build).
+### Detalles que importan
 
-## Controles del demo
+- **Proyección**: `WorldToViewportPoint` devuelve un `Vector3` y el segundo valor
+  es "dentro del frustum", no "visible". El `ScreenGui` lleva
+  `IgnoreGuiInset = true` o todo sube el alto del topbar.
+- **Caja**: `Model:GetBoundingBox()` es un frame orientado al mundo; se proyectan
+  las 8 esquinas, así un personaje rotado o acostado sigue encajando.
+- **Chams**: `Highlight` con `DepthMode = AlwaysOnTop`; se recrea al respawnear y
+  se destruye al desactivar, al perder el personaje y en `Unload()`.
+- **Sin Rayfield**: si `sirius.menu` no responde, el payload arranca con un panel
+  mínimo (activar, cajas, esqueleto, chams) en vez de quedarse mudo.
+- **Re-ejecución**: cargar dos veces apaga la instancia anterior primero.
 
-- **Ctrl+K** — Command Palette
-- **RightShift** — Ocultar/mostrar ventana
+### Verificación
+
+No hay Roblox en este entorno, así que el artefacto corre en **Luau real**
+(`@luau-rs/luau`, v739 en WebAssembly) contra un stub del cliente: instancias,
+señales, servicios, datatypes, scheduler y `Camera:WorldToViewportPoint`.
+
+```sh
+npm install --no-save @luau-rs/luau
+node tools/verify/run_esp.mjs      # 27 checks — ESP + loader
+node tools/verify/run_verify.mjs   # 40 checks — NOVA UI
+```
+
+Lo que los checks cubren: draw / stop / redraw, cajas dentro del viewport,
+chams attach y detach, filtro de distancia, team check, jugador que se va,
+`Unload()` sin fugas, propiedades GUI inexistentes, y el camino completo del
+loader (fetch → compile → run). Los dos últimos comandos fallan con código de
+salida = checks fallidos.
+
+---
+
+## NOVA UI (`roblox/nova.lua`)
+
+Framework de interfaces completo, escrito desde cero. API en **PascalCase**,
+artefacto de un solo `loadstring`.
+
+**Fuente modular**: 18 módulos en `src/NovaUI/`. El artefacto lo genera
+`tools/build_nova.py`, que resuelve `require(script.Parent.X)` en tiempo de build
+y concatena en orden topológico verificado.
+
+```lua
+local NOVA = loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/55585de6-vvv/roblox/nova.lua"
+))()
+
+local UI = NOVA:CreateWindow({
+    Title = "NOVA UI",
+    Subtitle = "Ultimate Framework",
+    Theme = "Midnight",
+    Size = UDim2.fromOffset(850, 560),
+})
+
+local Main = UI:CreateTab({ Name = "Dashboard", Icon = "home" })
+Main:CreateSection("General")
+Main:CreateToggle({ Name = "Ejemplo", Default = false, Callback = function(on) print(on) end })
+Main:CreateSlider({ Name = "Velocidad", Min = 8, Max = 200, Default = 16, Step = 1 })
+```
+
+### Componentes
+
+`Section` `Label` `Paragraph` `Divider` `Button` `Toggle` `Slider` `Dropdown`
+`MultiDropdown` `Textbox` `Keybind` `ColorPicker` `SearchBar` `ProgressBar`
+`Image` `Tabs` — más `Notify` y `CommandPalette` en el core.
+
+Cada uno responde a `Set`, `Get`, `SetEnabled`, `IsEnabled`, `Destroy`
+(+ `OnChanged` cuando tiene estado).
+
+### Temas
+
+`Midnight` `Obsidian` `Aurora` `Cyberpunk` `Minimal` `AMOLED` `Glass`
+
+```lua
+NOVA.Theme.Export("Cyberpunk")   -- string
+NOVA.Theme.Import(text)          -- registra como <nombre>_imported
+```
+
+### Atajos
+
+| Tecla | Acción |
+|---|---|
+| `Ctrl+K` | Command palette |
+| `RightShift` | Mostrar/ocultar la ventana |
+| click + arrastrar topbar | Mover |
+| arrastrar esquinas | Redimensionar |
+
+---
+
+## Vanta — pantalla de carga
+
+Tres capas, un tema.
+
+| Capa | Archivo |
+|---|---|
+| Boot screen | `src/ReplicatedFirst/VantaLoader/init.client.luau` |
+| Loader | `src/ReplicatedStorage/Vanta/Loader.luau` |
+| Ring loader | `src/ReplicatedStorage/Vanta/LoadingScreen.luau` |
+
+`RESEARCH.md` tiene el teardown a nivel de fuente de lo que hacen las librerías
+de script-UI; cada número en `Loader.luau` traza a una línea de ahí.
+
+```lua
+local Vanta  = require(game.ReplicatedStorage.Vanta)
+local loader = Vanta.Loader.new({
+    wordmark = "VVV",
+    tagline  = "vanta creation",
+    style    = "comet",   -- comet | arc | dots | orbit
+    dps      = 240,
+})
+loader:Show()
+loader:Ready()
+```
+
+```sh
+aftman install
+rojo build -o vvv.rbxlx
+```
+
+---
+
+## Build
+
+```sh
+python3 tools/build_nova.py     # src/NovaUI/ -> roblox/nova.lua
+```
