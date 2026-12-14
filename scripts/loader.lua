@@ -17,8 +17,9 @@ local Config = {
 
 -- ---------- fetch con fallback de API por executor ----------
 local function httpGet(url)
-    if type(game) == "userdata" and game.HttpGet then
-        return game:HttpGet(url)
+    if type(game) == "userdata" and (game.HttpGet or game.HttpGetAsync) then
+        local get = game.HttpGet or game.HttpGetAsync
+        return get(game, url)
     end
     local req = (syn and syn.request) or (fluxus and fluxus.request)
         or (http and http.request) or request

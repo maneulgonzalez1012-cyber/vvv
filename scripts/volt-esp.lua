@@ -1,7 +1,10 @@
--- language: Luau, file: scripts/volt-esp.lua, target: any executor with Drawing + HttpGet
--- *WorldToViewportPoint depende de la Cámara activa — se relee por frame, si el juego
---  cambia cámara tipo script el escalado sigue cuadrando.*
--- *Drawing API solo existe en clientes de executor — en Studio peta con nil.*
+-- language: Luau, file: scripts/volt-esp.lua, target: cualquier executor con loadstring
+-- Render 100% por instancias (ScreenGui + Frame + UIStroke + TextLabel) — sin Drawing,
+-- corre igual en executors sin API Drawing y hasta en Studio con un loadstring normal.
+-- *IgnoreGuiInset=true hace que el espacio de coordenadas del ScreenGui calce con el
+--  viewport, que es lo que devuelve WorldToViewportPoint.*
+-- *UIStroke dibuja el borde del Frame aunque BackgroundTransparency=1 — así el box no
+--  necesita 4 frames ni imágenes.*
 
 getgenv().RAYFIELD_SECURE = true
 local Rayfield = loadstring(game:HttpGet("https://sirius.menu/gen2"))()
@@ -10,13 +13,9 @@ local Players      = game:GetService("Players")
 local RunService   = game:GetService("RunService")
 local Camera       = workspace.CurrentCamera
 local LocalPlayer  = Players.LocalPlayer
+local PlayerGui    = LocalPlayer:WaitForChild("PlayerGui")
 
--- *WorldToViewportPoint devuelve (Vector3, boolean) — primero las coordenadas, después
---  si está delante de la cámara. Invertir el orden indexa un boolean y mata el tick.*
-if not Drawing then
-    warn("[VOLT ESP] este executor no expone la API Drawing — ESP abortado.")
-    return
-end
+local atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
 
 -- ---------- estado ----------
 local Config = {
@@ -32,33 +31,70 @@ local Config = {
 }
 
 local Color = {
-    Box   = Color3.fromRGB(0, 255, 170),
     Enemy = Color3.fromRGB(255, 60, 60),
     Ally  = Color3.fromRGB(80, 160, 255),
     Text  = Color3.fromRGB(255, 255, 255),
     Bg    = Color3.fromRGB(15, 15, 15),
+    Dark  = Color3.fromRGB(0, 0, 0),
 }
 
--- ---------- dibujo ----------
-local cache = {} -- [Player] = { box, name, hpBg, hpFg, dist, tracer }
+-- ---------- ScreenGui raíz ----------
+local gui = Instance.new("ScreenGui")
+gui.Name = "VOLT_ESP"
+gui.ResetOnSpawn = false          -- sobrevive a respawn sin recrear nada
+gui.IgnoreGuiInset = true         -- coordenadas de viewport directas
+gui.DisplayOrder = 9999
+gui.Parent = PlayerGui
 
-local function make(class, props)
-    local d = Drawing.new(class)
-    for k, v in pairs(props) do d[k] = v end
-    d.Visible = false
-    return d
+-- ---------- fábricas de elementos ----------
+local function newFrame(parent)
+    local f = Instance.new("Frame")
+    f.BackgroundTransparency = 1
+    f.BorderSizePixel = 0
+    f.Visible = false
+    f.Parent = parent
+    return f
 end
+
+local function newText(parent, size)
+    local t = Instance.new("TextLabel")
+    t.BackgroundTransparency = 1
+    t.BorderSizePixel = 0
+    t.Font = Enum.Font.GothamBold
+    t.TextSize = size
+    t.TextColor3 = Color.Text
+    t.TextStrokeColor3 = Color.Dark
+    t.TextStrokeTransparency = 0
+    t.Text = ""
+    t.Visible = false
+    t.Parent = parent
+    return t
+end
+
+-- [Player] = { box, stroke, name, hpBg, hpFg, dist, tracer }
+local cache = {}
 
 local function build(plr)
     if cache[plr] then return cache[plr] end
+
+    local box = newFrame(gui)
+    local stroke = Instance.new("UIStroke")
+    stroke.Thickness = Config.Thickness
+    stroke.Color = Color.Enemy
+    stroke.Parent = box
+
     local e = {
-        box    = make("Square", { Thickness = Config.Thickness, Color = Color.Box, Filled = false }),
-        name   = make("Text",   { Center = true, Outline = true, Font = 2, Size = 14, Color = Color.Text }),
-        hpBg   = make("Square", { Thickness = 0, Filled = true, Color = Color.Bg }),
-        hpFg   = make("Square", { Thickness = 0, Filled = true, Color = Color3.fromRGB(0, 255, 100) }),
-        dist   = make("Text",   { Center = true, Outline = true, Font = 2, Size = 12, Color = Color.Text }),
-        tracer = make("Line",   { Thickness = Config.Thickness, Color = Color.Box }),
+        box    = box,
+        stroke = stroke,
+        name   = newText(gui, 14),
+        hpBg   = newFrame(gui),
+        hpFg   = newFrame(gui),
+        dist   = newText(gui, 12),
+        tracer = newFrame(gui),
     }
+    e.hpBg.BackgroundColor3 = Color.Bg
+    e.hpFg.BackgroundColor3 = Color3.fromRGB(0, 255, 100)
+    e.tracer.AnchorPoint = Vector2.new(0.5, 0.5)
     cache[plr] = e
     return e
 end
@@ -66,17 +102,28 @@ end
 local function destroy(plr)
     local e = cache[plr]
     if not e then return end
-    for _, d in pairs(e) do d:Remove() end
+    for _, inst in pairs(e) do
+        if typeof(inst) == "Instance" then inst:Destroy() end
+    end
     cache[plr] = nil
 end
 
--- ---------- cálculo por frame ----------
--- *Sin teams, TeamColor es nil para todos → nil == nil habría marcado a todos aliados
---  y el team check escondía a todo el servidor en FFA.*
+local function hide(e)
+    e.box.Visible = false
+    e.name.Visible = false
+    e.hpBg.Visible = false
+    e.hpFg.Visible = false
+    e.dist.Visible = false
+    e.tracer.Visible = false
+end
+
+-- ---------- lógica ----------
+-- *Sin teams, TeamColor es nil para todos → nil == nil marcaría a todos aliados
+--  y el team check escondería a todo el servidor en FFA.*
 local function teamOf(plr)
     local mine, theirs = LocalPlayer.Team, plr.Team
     if mine and theirs then return mine == theirs end
-    if mine or theirs then return false end -- uno tiene team y el otro no: enemigo
+    if mine or theirs then return false end
     local c1, c2 = LocalPlayer.TeamColor, plr.TeamColor
     if c1 and c2 and c1.Name ~= "Medium stone grey" and c2.Name ~= "Medium stone grey" then
         return c1 == c2
@@ -88,7 +135,7 @@ local function tickESP()
     Camera = workspace.CurrentCamera
     local camPos = Camera.CFrame.Position
     local screen = Camera.ViewportSize
-    local mid = Vector2.new(screen.X / 2, screen.Y)
+    local origin = Vector2.new(screen.X / 2, screen.Y) -- base de los tracers
 
     for _, plr in ipairs(Players:GetPlayers()) do
         local e = build(plr)
@@ -99,60 +146,77 @@ local function tickESP()
         local alive = Config.Enabled and plr ~= LocalPlayer and root and hum and hum.Health > 0
             and not (Config.TeamCheck and teamOf(plr))
 
-        if alive then
+        if not alive then
+            hide(e)
+        else
             local pos, onScreen = Camera:WorldToViewportPoint(root.Position)
             local dist = (root.Position - camPos).Magnitude
 
-            if onScreen and dist <= Config.MaxDist then
+            if not onScreen or dist > Config.MaxDist then
+                hide(e)
+            else
                 local h = math.clamp((1400 / dist) * (screen.Y / 900) * 60, 24, screen.Y * 0.8)
                 local w = h * 0.55
                 local top = Vector2.new(pos.X - w / 2, pos.Y - h / 2)
-                local col = teamOf(plr) and Color.Ally or Color.Enemy
+                local ally = teamOf(plr)
+                local col = ally and Color.Ally or Color.Enemy
 
+                -- box + borde
                 e.box.Visible = Config.Boxes
                 if Config.Boxes then
-                    e.box.Size = Vector2.new(w, h)
-                    e.box.Position = top
-                    e.box.Color = col
-                    e.box.Thickness = Config.Thickness
+                    e.box.Position = UDim2.fromOffset(top.X, top.Y)
+                    e.box.Size = UDim2.fromOffset(w, h)
+                    e.stroke.Color = col
+                    e.stroke.Thickness = Config.Thickness
                 end
 
+                -- nombre
                 e.name.Visible = Config.Names
                 if Config.Names then
                     e.name.Text = plr.DisplayName
-                    e.name.Position = Vector2.new(pos.X, top.Y - 18)
-                    e.name.Color = Config.Boxes and col or Color.Text
+                    e.name.Position = UDim2.fromOffset(pos.X, top.Y - 20)
+                    e.name.Size = UDim2.fromOffset(200, 18)
+                    e.name.AnchorPoint = Vector2.new(0.5, 0)
+                    e.name.TextColor3 = Config.Boxes and col or Color.Text
                 end
 
+                -- barra de vida
                 local hp = math.clamp(hum.Health / (hum.MaxHealth > 0 and hum.MaxHealth or 100), 0, 1)
                 e.hpBg.Visible = Config.Health
                 e.hpFg.Visible = Config.Health
                 if Config.Health then
-                    e.hpBg.Size = Vector2.new(4, h)
-                    e.hpBg.Position = Vector2.new(top.X - 10, top.Y)
-                    e.hpFg.Size = Vector2.new(4, h * hp)
-                    e.hpFg.Position = Vector2.new(top.X - 10, top.Y + h * (1 - hp))
-                    e.hpFg.Color = Color3.fromRGB(255 * (1 - hp), 255 * hp, 60)
+                    local bx, by = top.X - 10, top.Y
+                    e.hpBg.Position = UDim2.fromOffset(bx, by)
+                    e.hpBg.Size = UDim2.fromOffset(4, h)
+                    e.hpBg.BackgroundColor3 = Color.Bg
+                    e.hpFg.Position = UDim2.fromOffset(bx, by + h * (1 - hp))
+                    e.hpFg.Size = UDim2.fromOffset(4, math.max(h * hp, 1))
+                    e.hpFg.BackgroundColor3 = Color3.fromRGB(255 * (1 - hp), 255 * hp, 60)
                 end
 
+                -- distancia
                 e.dist.Visible = Config.Distance
                 if Config.Distance then
                     e.dist.Text = string.format("%dm", math.floor(dist / 3.57))
-                    e.dist.Position = Vector2.new(pos.X, top.Y + h + 4)
+                    e.dist.Position = UDim2.fromOffset(pos.X, top.Y + h + 4)
+                    e.dist.Size = UDim2.fromOffset(120, 16)
+                    e.dist.AnchorPoint = Vector2.new(0.5, 0)
                 end
 
+                -- trazador: frame rotado de la base inferior-centro al box
                 e.tracer.Visible = Config.Tracers
                 if Config.Tracers then
-                    e.tracer.From = mid
-                    e.tracer.To = Vector2.new(pos.X, top.Y + h)
-                    e.tracer.Color = col
-                    e.tracer.Thickness = Config.Thickness
+                    local dx, dy = pos.X - origin.X, (top.Y + h) - origin.Y
+                    local len = math.sqrt(dx * dx + dy * dy)
+                    if len > 1 then
+                        e.tracer.Position = UDim2.fromOffset(
+                            origin.X + dx / 2, origin.Y + dy / 2)
+                        e.tracer.Size = UDim2.fromOffset(Config.Thickness, len)
+                        e.tracer.Rotation = math.deg(atan2(dx, -dy))
+                        e.tracer.BackgroundColor3 = col
+                    end
                 end
-            else
-                for _, d in pairs(e) do d.Visible = false end
             end
-        else
-            for _, d in pairs(e) do d.Visible = false end
         end
     end
 end
@@ -168,7 +232,7 @@ LocalPlayer.CharacterRemoving:Connect(wipeAll)
 -- ---------- Rayfield Gen2 ----------
 local window = Rayfield:CreateWindow({
     name = "VOLT ESP",
-    subtitle = "Gen2 · live",
+    subtitle = "Gen2 · universal",
     sidebarLayout = true,
 })
 
@@ -191,4 +255,4 @@ tab:CreateSlider({
 })
 
 RunService.RenderStepped:Connect(tickESP)
-print("[VOLT ESP] módulo listo — ESP Master apagado hasta que lo actives.")
+print("[VOLT ESP] universal listo (instancias, sin Drawing) — activa ESP Master.")
