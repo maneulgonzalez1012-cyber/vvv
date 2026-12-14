@@ -18,7 +18,7 @@ local Config = {
 -- ---------- fetch con fallback de API por executor ----------
 local function httpGet(url)
     if type(game) == "userdata" and game.HttpGet then
-        return game:HttpGet(url, true)
+        return game:HttpGet(url)
     end
     local req = (syn and syn.request) or (fluxus and fluxus.request)
         or (http and http.request) or request
@@ -46,8 +46,8 @@ local function killPrevious()
     end
 end
 
--- ---------- boot ----------
-return function()
+-- ---------- boot (auto-ejecuta: loadstring(...)( ) debe arrancar solo) ----------
+(function()
     local url = Config.Commit ~= ""
         and shaUrl(Config.Owner, Config.Repo, Config.Commit, Config.Path)
         or string.format("https://raw.githubusercontent.com/%s/%s/%s/%s",
@@ -79,4 +79,4 @@ return function()
 
     print(string.format("[%s] live — %d bytes · download %dms · run %dms · %s",
         Config.Tag, #src, dlMs, runMs, url))
-end
+end)()
