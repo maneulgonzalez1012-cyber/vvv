@@ -1,7 +1,61 @@
 # vvv — VOLT hub, NOVA UI, Vanta
 
 Framework de interfaces para Roblox (NOVA UI), sistema de carga (Vanta), un ESP
-completo sobre Rayfield Gen 2 y el hub de shooter VOLT.
+completo sobre Rayfield Gen 2, el hub de shooter VOLT y un exploit de remotes
+(`addChickens`).
+
+---
+
+## CHICKEN — exploit de `addChickens` (`roblox/chicken_exploit.lua`)
+
+```lua
+loadstring(game:HttpGet(
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/55585de6-vvv/roblox/chicken_loader.lua"
+))()
+```
+
+El vector:
+
+```lua
+local args = { 1, 0 }
+game:GetService("ReplicatedStorage"):WaitForChild("events")
+	:WaitForChild("remotes"):WaitForChild("addChickens"):FireServer(unpack(args))
+```
+
+`FireServer` es cliente → servidor: el servidor no ve el origen, solo los
+argumentos. Si el handler no valida el primer argumento, la cantidad es lo que
+mande el cliente.
+
+| Modo | Qué manda | Cuándo usarlo |
+|---|---|---|
+| `Stream` (default) | `{ Amount, Slot }` a N inv/s | sostenido, sobrevive a un clamp de cantidad y al rate limit de Roblox |
+| `Chunk` | un paquete con `{ ChunkSize, Slot }` | el handler sí respeta el número que recibe |
+| `Burst` | `BurstCount` llamadas en un frame | el handler tiene cooldown por frame y el stream se pierde |
+
+### Tasa segura
+
+Roblox corta la conexión por exceso de remotes sostenido. **20-30 inv/s** es
+sostenible; arriba de ~100 sostenido te come un kick. El slider llega a 60 y el
+default es 20 por eso, no por prudencia.
+
+### Lo que hace distinto a un `while true do FireServer() end`
+
+- **Busca el remote, no lo asume.** Path exacto → path esperando 5s → escaneo
+  por nombre (`addChickens`, `spawnChickens`, `giveChickens`, patrón `chicken`).
+- **Nunca toca un remote de borrado.** Cualquier candidato con `remove`,
+  `delete` o `clear` en el nombre queda fuera del escaneo: dispararlo por error
+  borra inventario.
+- **Orden de argumentos correcto.** `{ cantidad, slot }`. Invertirlos hace que el
+  handler reciba `slot=500, cantidad=0` y no pase nada.
+- **Acumulador de tiempo, no `wait()` dentro de Heartbeat** — un `wait` ahí
+  cuelga el render y baja la tasa real a la mitad.
+- **Sin deuda infinita:** si un frame dura 1s, no dispara 200 veces de golpe.
+- **Tope de sesión** (`MaxTotal`) y hotkey `F6`.
+- Si el remote no existe: error **con el path y las causas**, no un índice nil.
+
+```sh
+node tools/verify/run_chicken.mjs   # 36 checks
+```
 
 ---
 
@@ -152,6 +206,7 @@ señales, servicios, datatypes, scheduler y `Camera:WorldToViewportPoint`.
 
 ```sh
 npm install --no-save @luau-rs/luau
+node tools/verify/run_chicken.mjs  # 36 checks — exploit addChickens + loader
 node tools/verify/run_hub.mjs      # 63 checks — hub completo + loader
 node tools/verify/run_esp.mjs      # 30 checks — ESP + loader
 node tools/verify/run_hitbox.mjs   # 34 checks — hitbox + loader

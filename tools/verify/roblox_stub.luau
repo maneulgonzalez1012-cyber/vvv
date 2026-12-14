@@ -442,7 +442,7 @@ local CLASSES = {
 	LocalScript = true, Player = true, PlayerGui = true, Backpack = true,
 	Tool = true, MeshPart = true, Attachment = true, Sound = true, ParticleEmitter = true,
 	Accessory = true, Weld = true, Motor6D = true, BodyVelocity = true, BodyGyro = true,
-	Team = true,
+	Team = true, RemoteEvent = true, BindableEvent = true,
 	RaycastParams = true, Ray = true, Explosion = true, Fire = true, Smoke = true,
 	Sparkles = true, Atmosphere = true, SurfaceGui = true, ViewportFrame = true,
 }
@@ -698,6 +698,28 @@ function Instance:ReleaseFocus()
 end
 M.getMouse = function()
 	return M.mouse
+end
+
+-- RemoteEvent: cada FireServer queda registrado con sus argumentos y el
+-- contador total, que es exactamente lo que un test necesita para probar un
+-- exploit de duplicación.
+M.remoteLog = {}
+M.newRemote = function(name)
+	local remote = newInstance("RemoteEvent", name)
+	rawset(remote, "FireServer", function(_, ...)
+		local args = table.pack(...)
+		M.remoteLog[#M.remoteLog + 1] = {
+			remote = name,
+			args = args,
+			n = args.n,
+		}
+		if M.onRemoteFire then
+			M.onRemoteFire(name, args)
+		end
+	end)
+	rawset(remote, "FireAllClients", function() end)
+	rawset(remote, "FireClient", function() end)
+	return remote
 end
 
 function Instance:ChangeState(state)
