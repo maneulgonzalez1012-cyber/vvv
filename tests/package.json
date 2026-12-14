@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node run_roblox_esp.mjs"
+  },
+  "devDependencies": {
+    "luau-web": "1.5.1"
+  }
+}
