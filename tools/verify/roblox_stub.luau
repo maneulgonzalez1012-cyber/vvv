@@ -442,7 +442,7 @@ local CLASSES = {
 	LocalScript = true, Player = true, PlayerGui = true, Backpack = true,
 	Tool = true, MeshPart = true, Attachment = true, Sound = true, ParticleEmitter = true,
 	Accessory = true, Weld = true, Motor6D = true, BodyVelocity = true, BodyGyro = true,
-	Team = true, RemoteEvent = true, BindableEvent = true,
+	Team = true, RemoteEvent = true, BindableEvent = true, IntValue = true, StringValue = true,
 	RaycastParams = true, Ray = true, Explosion = true, Fire = true, Smoke = true,
 	Sparkles = true, Atmosphere = true, SurfaceGui = true, ViewportFrame = true,
 }

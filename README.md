@@ -59,11 +59,28 @@ un kick.
 | `Chunk` | un paquete con `{ ChunkSize, Slot }` | el handler sí respeta el número que recibe |
 | `Burst` | `BurstCount` llamadas en un frame | el handler tiene cooldown por frame y el stream se pierde |
 
-### Tasa segura
+### Tasa segura... y la otra
 
 Roblox corta la conexión por exceso de remotes sostenido. **20-30 inv/s** es
-sostenible; arriba de ~100 sostenido te come un kick. El slider llega a 60 y el
-default es 20 por eso, no por prudencia.
+sostenible; arriba de ~100 sostenido te come un kick. El slider de Stream llega
+a 60 y el default es 20 por eso, no por prudencia.
+
+Para "una barbaridad" hay tres palancas, y ninguna es simplemente subir un
+número:
+
+| Palanca | Qué hace | Default |
+|---|---|---|
+| **Modo bestia** (`Brute`) | paquetes de `BrutePacket` a `BruteRate`/s, con rampa | off · 500 · 300/s |
+| **Rampa** (`BruteRamp`, `RampSecond`) | sube de `Rate` a `BruteRate` en N segundos | on · 4s |
+| **Techo por frame** (`BruteFrameCap`) | corta cualquier pico dentro de un frame | 12 |
+| **Adaptativo** (`Adaptive`) | mide la ganancia real y escala la cantidad solo si responde | on · ×16 máx |
+
+Medido en el harness: **299 paquetes/s** con `BruteRate = 300`, y **×8** de
+multiplicador cuando el juego confirma cada unidad. Con un servidor que clampa a
+cero, el adaptativo baja a ×1 y avisa — en vez de mandar 100k al vacío.
+
+La rampa no es estética: saltar de 20 a 600 inv/s en el primer frame es la
+firma más obvia de un script y lo primero que caza un rate check.
 
 ### Lo que hace distinto a un `while true do FireServer() end`
 
@@ -81,7 +98,7 @@ default es 20 por eso, no por prudencia.
 - Si el remote no existe: error **con el path y las causas**, no un índice nil.
 
 ```sh
-node tools/verify/run_chicken.mjs   # 46 checks
+node tools/verify/run_chicken.mjs   # 54 checks
 ```
 
 ---

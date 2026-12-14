@@ -187,8 +187,9 @@ local spikedAdds = 0
 for _, entry in ipairs(Stub.remoteLog) do
 	if entry.remote == "addChickens" then spikedAdds += 1 end
 end
-check("stream_no_debt_explosion", spikedAdds <= 10,
-	string.format("%d addChickens tras un frame de 1s", spikedAdds))
+check("stream_no_debt_explosion", spikedAdds <= api.Config.BruteFrameCap,
+	string.format("%d addChickens tras un frame de 1s (techo %d)",
+		spikedAdds, api.Config.BruteFrameCap))
 
 api.Stop()
 check("stream_stops", api.State.active == false, "detenido")
@@ -374,6 +375,131 @@ api.SideRemotes().deposit = held.deposit
 api.Config.MaxTotal = 0
 
 ------------------------------------------------------------------------
+-- 7c. modo bestia y adaptativo
+------------------------------------------------------------------------
+
+-- bestia sin rampa: la tasa efectiva tiene que acercarse a BruteRate
+api.Stop()
+api.Reset()
+api.Config.Mode = "Stream"
+api.Config.Brute = true
+api.Config.BruteRamp = false
+api.Config.BrutePacket = 100
+api.Config.BruteRate = 300
+api.Config.BruteFrameCap = 20
+api.Config.Adaptive = false
+api.Config.AutoCollect = false
+api.Config.AutoDeposit = false
+api.Config.MaxTotal = 0
+Stub.remoteLog = {}
+api.Start()
+frame(60)
+
+local bruteAdds = 0
+for _, entry in ipairs(Stub.remoteLog) do
+	if entry.remote == "addChickens" then bruteAdds += 1 end
+end
+check("brute_rate_high", bruteAdds >= 200, bruteAdds .. " paquetes en 1s (esperado ~300)")
+check("brute_packet_size", Stub.remoteLog[1] and Stub.remoteLog[1].args[1] == 100,
+	Stub.remoteLog[1] and tostring(Stub.remoteLog[1].args[1]) or "-")
+api.Stop()
+
+-- rampa: en el primer frame no se dispara a tasa máxima
+api.Reset()
+api.Config.BruteRamp = true
+api.Config.RampSecond = 4
+api.Config.BruteRate = 600
+api.Config.Rate = 20
+Stub.remoteLog = {}
+api.Start()
+frame(1)
+local firstFrame = #Stub.remoteLog
+frame(120)
+Stub.remoteLog = {}
+frame(1)
+local laterFrame = #Stub.remoteLog
+-- el primer frame de la rampa arranca a Rate (20/s → 0-1 paquetes) y a los 2s
+-- de RampSecond=4 tiene que ir a la mitad del camino, muy por encima.
+check("brute_ramp_climbs", laterFrame > math.max(firstFrame, 2),
+	string.format("frame 1: %d · a los 2s: %d", firstFrame, laterFrame))
+api.Stop()
+
+-- techo por frame: ningún frame puede pasar de BruteFrameCap
+api.Reset()
+api.Config.BruteFrameCap = 3
+api.Config.BruteRamp = false
+Stub.remoteLog = {}
+api.Start()
+local worstFrame = 0
+for _ = 1, 30 do
+	Stub.remoteLog = {}
+	frame(1)
+	if #Stub.remoteLog > worstFrame then worstFrame = #Stub.remoteLog end
+end
+check("brute_frame_cap", worstFrame <= 3, worstFrame .. " máximo por frame (techo 3)")
+api.Stop()
+
+-- adaptativo: con leaderstats subiendo, el multiplicador sube
+local stats = Stub.Instance.new("Folder")
+stats.Name = "leaderstats"
+local chickenStat = Stub.Instance.new("IntValue")
+chickenStat.Name = "Chickens"
+chickenStat.Value = 0
+chickenStat.Parent = stats
+stats.Parent = Players.LocalPlayer
+
+api.Reset()
+api.Config.Mode = "Stream"
+api.Config.Brute = false
+api.Config.Rate = 20
+api.Config.Amount = 1
+api.Config.Adaptive = true
+api.Config.AdaptiveWindow = 0.1
+api.Config.AdaptiveMax = 8
+Stub.onRemoteFire = function(name, args)
+	if name == "addChickens" then
+		chickenStat.Value += args[1]
+	end
+end
+api.Start()
+frame(120)
+local multiplier, confirmed = api.Multiplier()
+check("adaptive_multiplier_rises", multiplier > 1,
+	string.format("×%d con %d confirmados", multiplier, confirmed))
+check("adaptive_confirms_units", confirmed > 0, confirmed .. " unidades medidas")
+api.Stop()
+
+-- adaptativo: servidor que ignora (clamp a 0) → no escala y avisa
+chickenStat.Value = 0
+Stub.onRemoteFire = nil
+api.Reset()
+api.Config.AdaptiveMax = 8
+api.Start()
+frame(120)
+local flatMultiplier = api.Multiplier()
+check("adaptive_refuses_to_scale", flatMultiplier == 1,
+	string.format("×%d sin ganancia medible", flatMultiplier))
+api.Stop()
+
+-- sin ninguna medida: tampoco inventa
+stats.Parent = nil
+Stub.onRemoteFire = nil
+api.Reset()
+api.Start()
+frame(60)
+local blindMultiplier = api.Multiplier()
+check("adaptive_blind_no_scale", blindMultiplier == 1,
+	string.format("×%d sin leaderstats ni modelos", blindMultiplier))
+api.Stop()
+api.Config.Brute = false
+api.Config.Adaptive = false
+api.Config.AdaptiveWindow = 2
+api.Config.AdaptiveMax = 16
+api.Config.BruteFrameCap = 12
+api.Config.AutoCollect = true
+api.Config.AutoDeposit = true
+
+------------------------------------------------------------------------
 -- 8. descubrimiento por escaneo
 ------------------------------------------------------------------------
 
@@ -479,7 +605,8 @@ game_.HttpGet = previousHttpGet
 local stray = {}
 for _, message in ipairs(captured) do
 	local expected = false
-	for _, fragment in ipairs({ "panel mínimo", "Rayfield", "no encontré", "no existe en este juego" }) do
+	for _, fragment in ipairs({ "panel mínimo", "Rayfield", "no encontré", "no existe en este juego",
+		"sin ganancia medible" }) do
 		if message:find(fragment, 1, true) then
 			expected = true
 		end
