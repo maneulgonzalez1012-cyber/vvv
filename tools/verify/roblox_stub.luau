@@ -361,6 +361,8 @@ local GUI_PROPS = {
 	TextStrokeColor3 = true, TextStrokeTransparency = true, FontFace = true,
 	LineJoinMode = true, RichText2 = true, UIGradientColor = true,
 	FillColor = true, OutlineColor = true, FillTransparency = true,
+	CanCollide = true, CanTouch = true, CanQuery = true, Massless = true,
+	TransparencyRoot = true, Orientation = true, CFrame = true, Color = true,
 	OutlineTransparency = true, DepthMode = true, Perspective = true, Adornee = true,
 	CornerRadius = true, ApplyStrokeMode = true, Color = true, Thickness = true,
 	Transparency = true, Rotation = true, PaddingTop = true, PaddingBottom = true,
@@ -378,7 +380,8 @@ local SIGNAL_NAMES = {
 	Activated = true, MouseButton1Click = true, MouseButton2Click = true,
 	Focused = true, FocusLost = true, Changed = true,
 	ChildAdded = true, ChildRemoved = true, DescendantAdded = true,
-	CharacterAdded = true, CharacterRemoving = true, StateChanged = true,
+	CharacterAdded = true, CharacterRemoving = true, StateChanged = true, Died = true,
+	HealthChanged = true, Touched = true, TouchEnded = true,
 	Heartbeat = true, RenderStepped = true, Stepped = true,
 	PlayerAdded = true, PlayerRemoving = true,
 	Completed = true, EventReplicated = true, AncestryChanged = true,
@@ -392,6 +395,7 @@ local CLASSES = {
 	Folder = true, Model = true, Part = true, Humanoid = true, Camera = true,
 	LocalScript = true, Player = true, PlayerGui = true, Backpack = true,
 	Tool = true, MeshPart = true, Attachment = true, Sound = true, ParticleEmitter = true,
+	Accessory = true, Weld = true, Motor6D = true, 
 }
 
 local function isA(self, class)

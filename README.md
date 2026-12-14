@@ -75,7 +75,8 @@ señales, servicios, datatypes, scheduler y `Camera:WorldToViewportPoint`.
 
 ```sh
 npm install --no-save @luau-rs/luau
-node tools/verify/run_esp.mjs      # 27 checks — ESP + loader
+node tools/verify/run_esp.mjs      # 30 checks — ESP + loader
+node tools/verify/run_hitbox.mjs   # 34 checks — hitbox + loader
 node tools/verify/run_verify.mjs   # 40 checks — NOVA UI
 ```
 
@@ -84,6 +85,55 @@ chams attach y detach, filtro de distancia, team check, jugador que se va,
 `Unload()` sin fugas, propiedades GUI inexistentes, y el camino completo del
 loader (fetch → compile → run). Los dos últimos comandos fallan con código de
 salida = checks fallidos.
+
+---
+
+## HITBOX — hitbox expander con Rayfield Gen 2
+
+```lua
+loadstring(game:HttpGet(
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/55585de6-vvv/roblox/hitbox_loader.lua"
+))()
+```
+
+Dos pasos:
+
+```lua
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/gen2"))()
+loadstring(game:HttpGet(
+  "https://raw.githubusercontent.com/maneulgonzalez1012-cyber/vvv/arena/55585de6-vvv/roblox/hitbox_expander.lua"
+))()
+```
+
+| Archivo | Qué es |
+|---|---|
+| `roblox/hitbox_expander.lua` | Escalador de partes + ventana Rayfield Gen 2 |
+| `roblox/hitbox_loader.lua` | Loader de un paso, misma disciplina que el del ESP |
+
+### Alcance — qué significa de verdad
+
+| Opción | Efecto real |
+|---|---|
+| `Solo mi personaje` | El cliente es dueño del `character`, así que `Size` **replica al servidor**: te volvés un blanco más grande |
+| `Enemigos` | Solo en tu cliente. `Size` no replica desde tu máquina: cambia lo que ves y raycastéas, no lo que el servidor calcula |
+| `Todos` | Las dos cosas |
+
+### Qué hace bien
+
+- Guarda `Size`, `Transparency`, `CanCollide`, `CanTouch`, `CanQuery`, `Massless`
+  por parte y restaura el **valor original exacto**, no un default.
+- Reaplica cada frame con comparación de valor: los scripts de juego y los
+  anticheats revierten `Size` en el mismo frame.
+- `Massless = true` en las partes escaladas — si no, el ragdoll se hunde.
+- No toca `CanCollide` en tu personaje salvo que lo pidas: apagarlo te hace
+  caer por el mundo.
+- Rescanea al respawnear, al entrar jugadores y al salir; limpia al morir.
+- Ignora accesorios (`Accessory`), así los sombreros no crecen.
+- Modo `Solo raíz` / `Cuerpo completo` / `Personalizado` por grupo.
+
+```sh
+node tools/verify/run_hitbox.mjs    # 34 checks
+```
 
 ---
 
