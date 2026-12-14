@@ -44,6 +44,31 @@ end
 
 local env = (type(getgenv) == "function" and getgenv()) or _G
 
+------------------------------------------------------------------------
+-- fallo visible
+-- Si LocalPlayer o PlayerGui no existen todavía, el payload no puede dibujar.
+-- En ese caso tira un error con nombre y causa en vez de morir en un índice
+-- nil que el ejecutor reporta como "attempt to index nil".
+------------------------------------------------------------------------
+
+local function fail(reason)
+	error(string.format("[VOLT_ESP] %s — \n  · Rayfield Gen2 cargado? %s\n  · getgenv listo? %s",
+		reason,
+		tostring(type(env.Rayfield) == "table"),
+		tostring(type(getgenv) == "function")
+	), 0)
+end
+
+if not LocalPlayer then
+	fail("Players.LocalPlayer es nil (ejecutá esto en el cliente, no en el servidor)")
+end
+if not PlayerGui then
+	fail("PlayerGui no encontrado (el ejecutor está en el cliente?)")
+end
+if not Camera then
+	fail("workspace.CurrentCamera es nil")
+end
+
 -- re-ejecución segura: si ya hay una instancia viva, se apaga antes de seguir
 if env.VOLT_ESP and type(env.VOLT_ESP.Unload) == "function" then
 	pcall(env.VOLT_ESP.Unload)

@@ -446,12 +446,74 @@ if type(reinstated) == "table" then
 end
 
 ------------------------------------------------------------------------
--- 9. warnings and unknown writes
+-- 9. transport fallbacks and the visible error path
+------------------------------------------------------------------------
+
+-- a) game:HttpGet dies -> request() must be used
+local gitSaved = game_.HttpGet
+game_.HttpGet = nil
+GENV.request = function(req)
+	if type(req) == "table" and type(req.Url) == "string" then
+		return { StatusCode = 200, Body = __PAYLOAD_SOURCE__ }
+	end
+	return nil
+end
+local okReq, errReq = pcall(__LOADER_RUN__)
+check("transport_request_fallback", okReq and type(GENV.VOLT_ESP) == "table",
+	okReq and "" or tostring(errReq))
+if type(GENV.VOLT_ESP) == "table" then
+	pcall(GENV.VOLT_ESP.Unload)
+end
+GENV.request = nil
+game_.HttpGet = gitSaved
+
+-- b) every transport returns 404 HTML -> the loader must draw an on-screen box
+local savedGet = game_.HttpGet
+game_.HttpGet = function() return "<!DOCTYPE html><html>404</html>" end
+local savedReq = GENV.request
+GENV.request = function() return { StatusCode = 404, Body = "<html>404</html>" } end
+
+local errorGuiBefore = 0
+for _, c in ipairs(playerGui:GetChildren()) do
+	if c.Name == "VOLT_ESP_Error" then errorGuiBefore += 1 end
+end
+
+local ok404 = pcall(__LOADER_RUN__)
+local errorGuiAfter = 0
+local errorText = ""
+for _, c in ipairs(playerGui:GetChildren()) do
+	if c.Name == "VOLT_ESP_Error" then
+		errorGuiAfter += 1
+		for _, d in ipairs(c:GetDescendants()) do
+			if d.ClassName == "TextLabel" and (d.Text or ""):find("no cargó", 1, true) then
+				for _, e in ipairs(c:GetDescendants()) do
+					if e.ClassName == "TextLabel" and (e.Text or ""):find("probado", 1, true) then
+						errorText = e.Text
+					end
+				end
+			end
+		end
+	end
+end
+check("404_draws_error_box", ok404 and errorGuiAfter == 1,
+	string.format("gui=%d", errorGuiAfter))
+check("404_names_the_branches", errorText:find("arena/55585de6", 1, true) ~= nil
+	and errorText:find("main", 1, true) ~= nil, "lista de ramas probadas")
+for _, c in ipairs(playerGui:GetChildren()) do
+	if c.Name == "VOLT_ESP_Error" then c:Destroy() end
+end
+
+game_.HttpGet = savedGet
+GENV.request = savedReq
+
+------------------------------------------------------------------------
+-- 10. warnings and unknown writes
 ------------------------------------------------------------------------
 
 local warnings = {}
 for _, w in ipairs(captured) do
-	if not w:find("sin API de disco", 1, true) and not w:find("isfile", 1, true) then
+	if not w:find("sin API de disco", 1, true) and not w:find("isfile", 1, true)
+		and not w:find("no se pudo descargar el payload", 1, true) then
 		table.insert(warnings, w)
 	end
 end
