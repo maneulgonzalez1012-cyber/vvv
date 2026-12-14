@@ -40,9 +40,13 @@ end
 local function killPrevious()
     local env = getgenv and getgenv() or _G
     if env[Config.Tag .. "_WINDOW"] then
-        pcall(function() env[Config.Tag .. "_WINDOW"]:Destroy() end)
+        -- Gen2 destruye la UI con Unload(); Destroy() no existe y el pcall fallaría en silencio
+        pcall(function()
+            local w = env[Config.Tag .. "_WINDOW"]
+            if w.Unload then w:Unload() elseif w.Destroy then w:Destroy() end
+        end)
         env[Config.Tag .. "_WINDOW"] = nil
-        print(("[" .. Config.Tag .. "] instancia anterior destruida"):format())
+        print("[" .. Config.Tag .. "] instancia anterior destruida")
     end
 end
 

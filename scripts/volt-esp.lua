@@ -11,6 +11,13 @@ local RunService   = game:GetService("RunService")
 local Camera       = workspace.CurrentCamera
 local LocalPlayer  = Players.LocalPlayer
 
+-- *WorldToViewportPoint devuelve (Vector3, boolean) — primero las coordenadas, después
+--  si está delante de la cámara. Invertir el orden indexa un boolean y mata el tick.*
+if not Drawing then
+    warn("[VOLT ESP] este executor no expone la API Drawing — ESP abortado.")
+    return
+end
+
 -- ---------- estado ----------
 local Config = {
     Enabled   = false,
@@ -64,9 +71,17 @@ local function destroy(plr)
 end
 
 -- ---------- cálculo por frame ----------
+-- *Sin teams, TeamColor es nil para todos → nil == nil habría marcado a todos aliados
+--  y el team check escondía a todo el servidor en FFA.*
 local function teamOf(plr)
-    if LocalPlayer.Team and plr.Team then return plr.Team == LocalPlayer.Team end
-    return plr.TeamColor == LocalPlayer.TeamColor
+    local mine, theirs = LocalPlayer.Team, plr.Team
+    if mine and theirs then return mine == theirs end
+    if mine or theirs then return false end -- uno tiene team y el otro no: enemigo
+    local c1, c2 = LocalPlayer.TeamColor, plr.TeamColor
+    if c1 and c2 and c1.Name ~= "Medium stone grey" and c2.Name ~= "Medium stone grey" then
+        return c1 == c2
+    end
+    return false
 end
 
 local function tickESP()
@@ -85,7 +100,7 @@ local function tickESP()
             and not (Config.TeamCheck and teamOf(plr))
 
         if alive then
-            local onScreen, pos = Camera:WorldToViewportPoint(root.Position)
+            local pos, onScreen = Camera:WorldToViewportPoint(root.Position)
             local dist = (root.Position - camPos).Magnitude
 
             if onScreen and dist <= Config.MaxDist then
