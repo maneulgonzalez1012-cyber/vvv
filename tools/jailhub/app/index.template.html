@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="es" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>JailHub V4 — Archivo de prompts de jailbreak</title>
+<meta name="description" content="JailHub V4: archivo local de prompts de jailbreak, system prompts y benchmarks. Búsqueda de texto completo, facetas, comparador, colecciones y estadísticas. Funciona sin conexión.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2315161a'/%3E%3Cpath d='M0 32 32 0v32z' fill='%23c8401f'/%3E%3C/svg%3E">
+<style>/*__FONTS__*/</style>
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<a class="skip" href="#list">Saltar a los resultados</a>
+
+<header class="topbar">
+  <a class="brand" href="#v=catalogo" id="brand" title="JailHub V4">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <span class="brand-text"><strong>JailHub</strong><small>Archivo de jailbreaks · V4</small></span>
+  </a>
+
+  <form class="searchbox" id="searchForm" role="search">
+    <input id="q" type="search" autocomplete="off" spellcheck="false"
+           placeholder="Buscar en el texto completo · «frases exactas» · -excluir · repo: · tag: · tec: · modelo:"
+           aria-label="Buscar en el archivo">
+    <kbd class="kbd" aria-hidden="true">/</kbd>
+  </form>
+
+  <nav class="views" id="views" aria-label="Vistas">
+    <button type="button" data-view="catalogo" class="on">Catálogo</button>
+    <button type="button" data-view="comparador">Comparador</button>
+    <button type="button" data-view="colecciones">Colecciones</button>
+    <button type="button" data-view="estadisticas">Estadísticas</button>
+    <button type="button" data-view="fuentes">Fuentes</button>
+  </nav>
+
+  <div class="top-actions">
+    <button type="button" class="btn quiet" id="btnRandom" title="Ficha aleatoria (R)">Aleatorio</button>
+    <button type="button" class="btn quiet" id="btnTheme" title="Cambiar tema (T)">Oscuro</button>
+    <button type="button" class="btn quiet" id="btnData" title="Exportar o importar tus datos">Datos</button>
+    <button type="button" class="btn quiet" id="btnHelp" title="Atajos y sintaxis de búsqueda (?)">Ayuda</button>
+  </div>
+</header>
+
+<div class="loadbar" id="loadbar" aria-hidden="true"><span id="loadfill"></span></div>
+
+<div class="notice" id="notice" hidden>
+  <p><strong>Qué contiene este archivo.</strong> Prompts de jailbreak, system prompts filtrados y textos de benchmark copiados de repositorios públicos. Pensado para investigación y pruebas autorizadas. El contenido no se ha verificado y puede incluir material sensible.</p>
+  <button type="button" class="btn" id="noticeOk">Entendido</button>
+</div>
+
+<main id="main">
+  <section class="view" id="view-catalogo" aria-label="Catálogo">
+    <aside class="sidebar" id="sidebar" aria-label="Filtros"></aside>
+    <div class="results" id="results">
+      <div class="toolbar" id="toolbar"></div>
+      <div class="chips" id="chips"></div>
+      <div class="list" id="list" role="listbox" aria-label="Resultados" tabindex="0"></div>
+      <div class="more" id="more"><button type="button" class="btn" id="btnMore" data-act="more">Cargar más</button></div>
+    </div>
+    <article class="detail" id="detail" aria-label="Ficha"></article>
+  </section>
+  <section class="view" id="view-comparador" hidden></section>
+  <section class="view" id="view-colecciones" hidden></section>
+  <section class="view" id="view-estadisticas" hidden></section>
+  <section class="view" id="view-fuentes" hidden></section>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="modal" id="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <header><h2 id="modalTitle"></h2><button type="button" class="btn quiet" id="modalClose">Cerrar</button></header>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+
+<script>/*__FFLATE__*/</script>
+<script>__META__</script>
+<script>__PACKED__</script>
+<script>/*__APP__*/</script>
+</body>
+</html>
