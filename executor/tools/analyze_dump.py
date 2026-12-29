@@ -154,9 +154,11 @@ class PEInfo:
         return None
 
     def va_to_file(self, va):
+        # acepta RVA relativo o VA absoluto (image base incluida)
+        rel = va - self.image_base if (self.image_base and va >= self.image_base) else va
         for name, sva, vsize, raw_off, raw_size, _f in self.sections:
-            if sva <= va < sva + max(vsize, raw_size):
-                return raw_off + (va - sva)
+            if sva <= rel < sva + max(vsize, raw_size):
+                return raw_off + (rel - sva)
         return None
 
     def section_of(self, off):
@@ -281,9 +283,10 @@ class ELFInfo:
         return None
 
     def va_to_file(self, va):
+        rel = va - self.image_base if (self.image_base and va >= self.image_base) else va
         for name, sva, size, raw_off, _fl in self.sections:
-            if sva <= va < sva + size:
-                return raw_off + (va - sva)
+            if sva <= rel < sva + size:
+                return raw_off + (rel - sva)
         return None
 
 

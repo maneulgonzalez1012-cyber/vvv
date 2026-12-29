@@ -14,7 +14,8 @@ Herramientas de análisis ya listas:
 |------|----------|
 | `executor/tools/analyze_dump.py` | PE/ELF, strings, AOB con wildcards, mapa offset→VA, firmas Luau/Roblox |
 | `executor/tools/memdump/` | volcador de memoria (Win/Linux) con manifest + sha256 |
-| `executor/tools/collect_client.ps1` | junta el cliente de Roblox desde disco (sin Hyperion) y lo zipea |
+| `executor/tools/collect_client.ps1` | junta el cliente de Roblox desde disco (sin Hyperion) y genera el JSON del reporte |
+| `executor/tools/client_report.py` | genera ese JSON (PE/ELF, firmas Luau/Roblox, imports/exports) — texto, para pegar por chat |
 | `executor/tools/introspect.lua` | introspección desde dentro del juego (`debug.*`, `getgenv`, globals) |
 
 ```bash

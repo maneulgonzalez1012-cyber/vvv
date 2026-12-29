@@ -102,6 +102,31 @@ scripts con autoexec por juego, y API JSON (`/api/exec`, `/api/logs`,
 El mock de Roblox (`assets/mock_roblox.lua`) está para probar scripts sin el
 cliente; el runtime real usa los globals del propio Roblox.
 
+## El flujo del JSON (lo que me pasás)
+
+Un `.zip` no pasa por el chat, así que el resultado es **texto**:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File executor\tools\collect_client.ps1
+```
+
+Eso deja en la carpeta:
+
+| Archivo | Qué tiene |
+|---------|-----------|
+| `reporte.json` | inventario (nombre, tamaño, sha256) + hits de firmas Luau/Roblox/scheduler/anti-cheat con offset y contexto + strings de símbolos. **Se genera siempre**, sin Python. |
+| `reporte_full.json` | lo mismo + tabla de secciones PE, imports (dll + funciones) y exports. Se genera si hay `python` en el PATH. |
+
+Si preferís hacerlo a mano con Python (o en Linux):
+
+```bash
+python3 executor/tools/client_report.py "C:\Users\TU\AppData\Local\Roblox\Versions" --out reporte.json
+```
+
+Y me pegás el JSON (por partes si es largo). Con eso tengo: dónde está cada
+firma de Luau, qué imports usa el cliente, qué versión es, y los bytes de
+contexto para fabricar los patrones AoB del runtime.
+
 ## Qué necesito de vos
 
 1. **`roblox_client_<ver>.zip`** generado con `collect_client.ps1` → con eso

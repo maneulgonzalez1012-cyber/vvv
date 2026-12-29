@@ -45,6 +45,9 @@ $(TEST_BIN): $(TEST_SRC) $(GEN) $(LUAU_LIBS)
 test: $(TEST_BIN)
 	$(TEST_BIN)
 
+test-tools:
+	python3 tests/test_tools.py
+
 run: $(BUILD)/vvv-executor
 	$(BUILD)/vvv-executor --port 8787
 
@@ -54,4 +57,4 @@ assets:
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all run test assets clean
+.PHONY: all run test test-tools assets clean
