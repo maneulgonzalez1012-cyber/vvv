@@ -2,6 +2,27 @@
 
 Framework de interfaces para Roblox (NOVA UI) y sistema de carga (Vanta).
 
+## Executor propio (`executor/`)
+
+Vamos por un executor propio: inyector + runtime dentro de la VM Luau del
+cliente + panel. La anatomía, el estado y lo que falta están en
+[`executor/README.md`](executor/README.md).
+
+Herramientas de análisis ya listas:
+
+| Tool | Qué hace |
+|------|----------|
+| `executor/tools/analyze_dump.py` | PE/ELF, strings, AOB con wildcards, mapa offset→VA, firmas Luau/Roblox |
+| `executor/tools/memdump/` | volcador de memoria (Win/Linux) con manifest + sha256 |
+| `executor/tools/collect_client.ps1` | junta el cliente de Roblox desde disco (sin Hyperion) y lo zipea |
+| `executor/tools/introspect.lua` | introspección desde dentro del juego (`debug.*`, `getgenv`, globals) |
+
+```bash
+# analizar el cliente (carpeta de dump o binario suelto)
+python3 executor/tools/analyze_dump.py ruta/al/dump --find-lua
+python3 executor/tools/analyze_dump.py RobloxPlayerBeta.exe --pe-info --strings --grep "luau"
+```
+
 ## Cargar NOVA UI en un executor
 
 **Usa este loader (recomendado):**

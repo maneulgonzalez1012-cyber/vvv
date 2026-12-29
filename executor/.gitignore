@@ -1,0 +1,19 @@
+# dependencias vendorizadas (Luau se baja con tools/fetch_luau.sh)
+third_party/
+*.tar.gz
+
+# artefactos de build
+build/
+*.o
+*.obj
+*.exe
+/memdump
+/memdump_*
+
+# dumps (nunca al repo: son GB)
+/memdump_*/
+*.dmp
+
+# python
+__pycache__/
+*.pyc
