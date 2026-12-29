@@ -71,6 +71,7 @@ el paso crítico.
 
 | Pieza | Estado |
 |-------|--------|
+| Núcleo: VM Luau + engine + store + panel web + tests (30 ok) | ✅ |
 | `tools/memdump` — dumper Win + Linux, manifest, sha256 | ✅ |
 | `tools/analyze_dump.py` — PE/ELF, strings, AOB, firmas Luau | ✅ |
 | `tools/collect_client.ps1` — coleta del cliente desde disco | ✅ |
@@ -79,6 +80,27 @@ el paso crítico.
 | Inyector (proceso externo + IPC) | ⏳ |
 | Panel (GUI + script store + autoexec) | ⏳ |
 | Harness de tests del core | ⏳ |
+
+## Correr el núcleo en local
+
+El núcleo es el mismo que va a usar el runtime dentro del cliente: engine,
+store de scripts, API de executor (`getgenv`, `setclipboard`, `hookfunction`...)
+y panel web.
+
+```bash
+cd executor
+tools/fetch_luau.sh          # baja y compila Luau (una vez)
+make                         # -> build/vvv-executor
+make test                    # tests del core
+make run                     # panel en http://127.0.0.1:8787
+```
+
+El panel tiene: editor con `ctrl+enter` para ejecutar, consola en vivo, lista de
+scripts con autoexec por juego, y API JSON (`/api/exec`, `/api/logs`,
+`/api/scripts`, `/api/save`, `/api/reset`).
+
+El mock de Roblox (`assets/mock_roblox.lua`) está para probar scripts sin el
+cliente; el runtime real usa los globals del propio Roblox.
 
 ## Qué necesito de vos
 

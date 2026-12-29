@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vvv executor</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="dot"></span>
+    <strong>vvv</strong><span class="sub">executor</span>
+  </div>
+  <div class="status">
+    <span id="st-vm">vm: —</span>
+    <span id="st-place">place: —</span>
+    <span id="st-up">up: —</span>
+  </div>
+  <div class="actions">
+    <button id="btn-reset" class="ghost" title="Limpia la VM (getgenv y globales)">reset</button>
+    <button id="btn-clear" class="ghost">limpiar consola</button>
+  </div>
+</header>
+
+<main>
+  <aside class="scripts">
+    <div class="aside-head">
+      <span>scripts</span>
+      <button id="btn-new" class="tiny">nuevo</button>
+    </div>
+    <ul id="script-list"></ul>
+    <div class="aside-foot">
+      <label class="check"><input type="checkbox" id="chk-auto"> autoexec para el juego actual</label>
+    </div>
+  </aside>
+
+  <section class="editor">
+    <div class="editor-head">
+      <span id="ed-name">consola</span>
+      <span class="grow"></span>
+      <span id="ed-ms" class="muted"></span>
+      <button id="btn-run" class="primary">ejecutar <kbd>ctrl+enter</kbd></button>
+    </div>
+    <textarea id="src" spellcheck="false" placeholder="print('hola')"></textarea>
+  </section>
+
+  <section class="console">
+    <div class="console-head"><span>consola</span><span id="log-count" class="muted"></span></div>
+    <div id="log"></div>
+  </section>
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>
